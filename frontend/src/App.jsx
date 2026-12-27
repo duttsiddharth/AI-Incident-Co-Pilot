@@ -353,7 +353,7 @@ function App() {
               </div>
               <div>
                 <h1 className="font-heading text-xl font-black tracking-tighter">AI INCIDENT CO-PILOT</h1>
-                <p className="text-xs font-mono text-gray-400">ENTERPRISE v2.0</p>
+                <p className="text-xs font-mono text-gray-400">PROTOTYPE</p>
               </div>
             </div>
             
@@ -927,8 +927,8 @@ function App() {
       {/* Footer */}
       <footer className="border-t border-black/10 mt-12 py-4">
         <div className="max-w-[1800px] mx-auto px-4 flex justify-between text-xs font-mono text-gray-400">
-          <span>AI INCIDENT CO-PILOT ENTERPRISE v2.0</span>
-          <span>GROQ LLAMA-3.3 + RAG + SLA TRACKING</span>
+          <span>PROTOTYPE. DO NOT ENTER PERSONAL OR CONFIDENTIAL DATA</span>
+          <span>LLM ON GROQ + RAG + SLA TRACKING</span>
         </div>
       </footer>
     </div>

@@ -35,6 +35,37 @@ if groq_api_key:
     except Exception as e:
         logger.error(f"Groq init failed: {e}")
 
+# Models to try, in order. Groq retires models from time to time (see
+# https://console.groq.com/docs/deprecations), so a retired model falls through to the next one.
+# To change them without editing code, set GROQ_MODELS to a comma-separated list.
+DEFAULT_GROQ_MODELS = "openai/gpt-oss-120b,openai/gpt-oss-20b"
+GROQ_MODELS = [m.strip() for m in (os.environ.get('GROQ_MODELS') or DEFAULT_GROQ_MODELS).split(',') if m.strip()]
+
+def is_model_unavailable(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(code in text for code in ('model_not_found', 'model_decommissioned', 'does not exist'))
+
+async def ask_groq(messages: List[dict]) -> str:
+    """Return the reply from the first model that works. Retries short-lived errors up to three times."""
+    last_error = None
+    for model in GROQ_MODELS:
+        for attempt in range(3):
+            try:
+                completion = await asyncio.to_thread(
+                    groq_client.chat.completions.create, model=model, messages=messages, temperature=0.2)
+                text = completion.choices[0].message.content
+                if text and text.strip():
+                    return text
+                last_error = RuntimeError(f"{model} returned an empty reply")
+            except Exception as e:
+                last_error = e
+                if is_model_unavailable(e):
+                    logger.error(f"Model {model} is unavailable, trying the next one: {e}")
+                    break
+            if attempt < 2:
+                await asyncio.sleep(1)
+    raise last_error or RuntimeError("No Groq model is configured")
+
 # Initialize lightweight BM25 RAG
 from rag_service import RAGService
 rag_service = RAGService()
@@ -204,24 +235,10 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
         if not groq_client:
             raise HTTPException(500, "GROQ_API_KEY not configured")
 
-        # Retry logic for Groq
-        response = None
-        for attempt in range(3):
-            try:
-                completion = groq_client.chat.completions.create(
-                    model="llama-3.3-70b-versatile",
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": input.ticket}
-                    ],
-                    temperature=0.2,
-                )
-                response = completion.choices[0].message.content
-                break
-            except Exception as e:
-                if attempt == 2:
-                    raise e
-                await asyncio.sleep(1)
+        response = await ask_groq([
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": input.ticket}
+        ])
         
         # Parse JSON response
         try:
@@ -275,7 +292,7 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
         raise
     except Exception as e:
         logger.error(f"Error: {e}")
-        raise HTTPException(500, f"Analysis failed: {str(e)}")
+        raise HTTPException(503, "The AI service isn't available right now. Please try again in a few minutes.")
 
 @api_router.get("/incidents")
 async def get_incidents(limit: int = 50, status: Optional[str] = None):
