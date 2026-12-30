@@ -17,6 +17,7 @@ import random
 from collections import deque
 
 import evidence
+import past_incidents
 import timeline
 
 # Load environment variables
@@ -153,6 +154,7 @@ class AnalysisLimits:
         return None
 
 limits = AnalysisLimits()
+imported = past_incidents.ImportedIncidents()
 
 # Private sessions. The browser makes a random ID and sends it with every request.
 # Only a hash of it is stored, as "owner", and it is never returned.
@@ -185,6 +187,9 @@ class TicketInput(BaseModel):
     alerts: Optional[str] = Field(None, max_length=timeline.MAX_TEXT)
     changes: Optional[str] = Field(None, max_length=timeline.MAX_TEXT)
     sample_data: bool = False  # the visitor loaded the built-in sample alerts or changes
+
+class PastIncidentsInput(BaseModel):
+    csv: str = Field(max_length=past_incidents.MAX_TEXT)
 
 class IncidentUpdate(BaseModel):
     status: Optional[Literal["OPEN", "IN_PROGRESS", "RESOLVED"]] = None
@@ -231,6 +236,8 @@ class Incident(BaseModel):
     started: Optional[str] = None
     sample_data: bool = False
     status_history: List[dict] = []
+    # Added in 2.3
+    similar_incidents: List[dict] = []
 
 class SLADashboard(BaseModel):
     total_incidents: int
@@ -379,6 +386,10 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
     try:
         events = timeline.build(input.ticket, input.alerts or "", input.changes or "")
         observed = timeline.as_evidence(events)
+        own = past_incidents.from_incidents(await find_incidents(owner, 1000))
+        real = own + imported.get(owner)
+        matches = past_incidents.similar(input.ticket, real) or past_incidents.similar(input.ticket, past_incidents.SAMPLE)
+        observed += past_incidents.as_evidence(matches)
         described = "\n".join([input.ticket] + [e["text"] for e in observed if e["kind"] == "alert"])
         items = evidence.collect(input.ticket, rag_service.search(described), observed)
         messages = [
@@ -413,6 +424,7 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
             sla_target_minutes=SLA_TARGETS.get(priority, 1440),
             evidence=items,
             sample_data=input.sample_data,
+            similar_incidents=matches,
             **events,
             **checked
         )
@@ -437,6 +449,31 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
     except Exception as e:
         logger.error(f"Error: {e}")
         raise HTTPException(503, "The AI service isn't available right now. Please try again in a few minutes.")
+
+@api_router.post("/past-incidents")
+async def import_past_incidents(input: PastIncidentsInput, owner: Optional[str] = Depends(get_owner)):
+    """Import a CSV of past incidents for this session. It replaces an earlier import."""
+    if owner is None:
+        raise HTTPException(400, "A session ID is required to import past incidents")
+    valid, _ = check_guardrails(input.csv, past_incidents.MAX_TEXT)
+    if not valid:
+        raise HTTPException(400, "This file has text that can't be used")
+    try:
+        items = past_incidents.read_csv(input.csv)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    imported.save(owner, items)
+    return {"imported": len(items)}
+
+@api_router.get("/past-incidents")
+async def count_past_incidents(owner: Optional[str] = Depends(get_owner)):
+    return {"imported": len(imported.get(owner)) if owner else 0, "sample": len(past_incidents.SAMPLE)}
+
+@api_router.delete("/past-incidents")
+async def clear_past_incidents(owner: Optional[str] = Depends(get_owner)):
+    if owner:
+        imported.clear(owner)
+    return {"imported": 0}
 
 @api_router.get("/incidents")
 async def get_incidents(limit: int = 50, status: Optional[str] = None, owner: Optional[str] = Depends(get_owner)):

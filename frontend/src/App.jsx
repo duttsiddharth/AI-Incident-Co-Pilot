@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
 import EvidencePanel, { EvidenceLevel, editedCause, editedSteps, levelLabel, levelNote } from "./components/incident/EvidencePanel";
 import ExtraInputs, { EMPTY_EXTRAS } from "./components/incident/ExtraInputs";
+import PastIncidents, { ImportPastIncidents, ORIGINS } from "./components/incident/PastIncidents";
 import Timeline, { SampleNote, changeTiming, showTime } from "./components/incident/Timeline";
 import "./App.css";
 import axios from "axios";
@@ -172,6 +173,8 @@ const exportIncidentPDF = (inc) => {
   addSection("RESOLUTION STEPS", inc.recommendations?.length && !editedSteps(inc)
     ? inc.recommendations.map((r, i) => `${i + 1}. ${r.action}${r.changes_service ? " [changes a service, get approval first]" : ""}\nSources: ${r.sources.length ? sources(r.sources) : "general advice"}`).join("\n")
     : inc.resolution_steps);
+  if (inc.similar_incidents?.length) addSection("SIMILAR PAST INCIDENTS", inc.similar_incidents.map((p) =>
+    `- ${p.ref} (${ORIGINS[p.origin]}): ${p.summary}. Cause: ${p.cause || "not recorded"}. Fix: ${p.fix || "not recorded"}`).join("\n"));
   if (inc.timeline?.length) addSection("TIMELINE", inc.timeline.map((e) => `${showTime(e.time)}  ${e.kind}: ${e.component ? `${e.component}: ` : ""}${e.text}`).join("\n"));
   if (inc.changes?.length) addSection("RECENT CHANGES (ORDER IN TIME IS NOT PROOF OF CAUSE)", inc.changes.map((c) => `- ${c.ref} ${c.component}: ${c.text}. ${changeTiming(c)}`).join("\n"));
   if (inc.bridge_update && inc.bridge_update !== "N/A") addSection("BRIDGE UPDATE", inc.bridge_update);
@@ -446,6 +449,7 @@ function App() {
                   disabled={isAnalyzing}
                 />
                 <ExtraInputs value={extras} onChange={setExtras} disabled={isAnalyzing} />
+                <ImportPastIncidents url={`${API}/past-incidents`} disabled={isAnalyzing} />
                 <button
                   data-testid="analyze-button"
                   onClick={handleAnalyze}
@@ -510,6 +514,7 @@ function App() {
                   </div>
 
                   <EvidencePanel incident={result} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(result.id, cause, status)} />
+                  <PastIncidents items={result.similar_incidents} />
                   <Timeline incident={result} />
 
                   {result.priority === "P1" && result.bridge_update !== "N/A" && (
@@ -943,6 +948,7 @@ function App() {
                     </>
                   )}
                   <SampleNote incident={selectedIncident} />
+                  <PastIncidents items={selectedIncident.similar_incidents} />
                   <Timeline incident={selectedIncident} />
                   {selectedIncident.key_signals?.length > 0 && (
                     <div>
