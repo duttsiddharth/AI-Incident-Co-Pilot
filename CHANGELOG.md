@@ -2,6 +2,11 @@
 
 All new request and response fields are optional. No earlier field, route or runbook was removed.
 
+## 2.7 Colour on the Analyze screen
+- The incident header is a navy band. Each tab and section has its own colour and icon, and sources, alerts, changes and evidence levels are colour coded, always with a label.
+- Source buttons show the runbook section. The file name appears when the source is opened.
+- No feature, address or wording of an answer changed, and the page is no longer than in 2.6.
+
 ## 2.6 Less scrolling
 - The left menu is narrow, with a label under each icon.
 - After an analysis the ticket folds to one line, with Edit ticket and New ticket, and the answer takes the full width. Causes and steps are side by side.

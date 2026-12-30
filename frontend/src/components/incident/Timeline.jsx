@@ -1,4 +1,5 @@
-import { Card } from "../kit";
+import { Bell, Path, Wrench } from "@phosphor-icons/react";
+import { Card, KINDS, TONES } from "../kit";
 
 /** Times are shown as they were given. Only times that came with a zone are converted, to UTC. */
 export const showTime = (iso) => {
@@ -6,7 +7,6 @@ export const showTime = (iso) => {
   return iso.slice(0, 16).replace("T", " ") + (/(\+00:00|Z)$/.test(iso) ? " UTC" : "");
 };
 
-const KINDS = { ticket: "Ticket", alert: "Alert", change: "Change" };
 const STATUSES = { OPEN: "Incident opened here", IN_PROGRESS: "Work started", RESOLVED: "Resolved" };
 
 export const changeTiming = (c) => {
@@ -25,16 +25,17 @@ export const SampleNote = ({ incident }) => incident.sample_data ? (
 
 export default function Timeline({ incident }) {
   const { timeline = [], alert_groups = [], changes = [], status_history = [] } = incident;
-  if (!timeline.length && !status_history.length) return <Card title="Timeline"><p className="text-sm text-soft">Nothing in this incident has a time.</p></Card>;
+  if (!timeline.length && !status_history.length) return <Card title="Timeline" icon={Path} tone="violet"><p className="text-sm text-soft">Nothing in this incident has a time.</p></Card>;
   return (
-    <div className="space-y-4" data-testid="timeline">
-      <Card title="Timeline">
+    <div className="space-y-3" data-testid="timeline">
+      <Card title="Timeline" icon={Path} tone="violet">
         {incident.mixed_time_zones && <p className="text-xs font-semibold text-amber-900 mb-2">Some times have no time zone, so the order may be wrong.</p>}
-        <ol className="border-l-2 border-brand-line pl-4 space-y-2 text-sm">
+        <ol className="border-l-2 border-line ml-1 pl-4 space-y-2 text-sm">
           {timeline.map((e, i) => (
-            <li key={i} className="break-words">
+            <li key={i} className="relative break-words">
+              <span className={`absolute -left-[22px] top-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-white ${TONES[KINDS[e.kind].tone].icon}`} aria-hidden="true" />
               <span className="font-mono text-xs text-soft">{showTime(e.time)}</span>{" "}
-              <span className="chip bg-brand-tint text-brand-dark">{KINDS[e.kind]}</span>{" "}
+              <span className={`chip border ${TONES[KINDS[e.kind].tone].chip}`}>{KINDS[e.kind].label}</span>{" "}
               {e.component && <b>{e.component}: </b>}{e.text}
             </li>
           ))}
@@ -50,7 +51,7 @@ export default function Timeline({ incident }) {
       </Card>
 
       {alert_groups.length > 0 && (
-        <Card title="Alert groups">
+        <Card title="Alert groups" icon={Bell} tone="red">
           <p className="text-xs text-soft mb-2">Alerts on the same component, each within 15 minutes of the one before.</p>
           <ul className="space-y-2 text-sm">
             {alert_groups.map((g, i) => (
@@ -65,7 +66,7 @@ export default function Timeline({ incident }) {
       )}
 
       {changes.length > 0 && (
-        <Card title="Recent changes">
+        <Card title="Recent changes" icon={Wrench} tone="amber">
           <p className="text-xs text-soft mb-2">Order in time doesn&apos;t prove that a change caused the incident.</p>
           <ul className="space-y-2 text-sm">
             {changes.map((c, i) => (

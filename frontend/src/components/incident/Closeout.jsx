@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
-import { Card } from "../kit";
-import { Copy, FilePdf } from "@phosphor-icons/react";
+import { Card, IconTile } from "../kit";
+import { ChartLineUp, Copy, FilePdf, FileText, Gear, Megaphone, UsersThree } from "@phosphor-icons/react";
 
-const AUDIENCES = [["technical", "For engineers"], ["leadership", "For managers"], ["users", "For affected users"]];
+const AUDIENCES = [["technical", "For engineers", Gear, "violet"], ["leadership", "For managers", ChartLineUp, "blue"], ["users", "For affected users", UsersThree, "teal"]];
 
 /** Draft updates for three audiences. A person checks and sends them; the app never sends anything. */
 export function Updates({ url, incident, onChange, onCopy }) {
@@ -23,17 +23,17 @@ export function Updates({ url, incident, onChange, onCopy }) {
   };
   const ready = AUDIENCES.some(([key]) => drafts[key]);
   return (
-    <Card title="Draft updates" data-testid="updates">
+    <Card title="Draft updates" icon={Megaphone} tone="indigo" data-testid="updates">
       <p className="text-sm">Check each draft and fill in anything in [brackets]. Nothing is sent from here.</p>
-      <button type="button" data-testid="draft-updates" onClick={draft} disabled={busy} className="mt-2 btn-secondary">
+      <button type="button" data-testid="draft-updates" onClick={draft} disabled={busy} className="mt-2 btn-primary">
         {busy ? "Drafting..." : ready ? "Draft again" : "Draft updates"}
       </button>
       {ready && (
         <div className="space-y-3 mt-3">
-          {AUDIENCES.filter(([key]) => drafts[key]).map(([key, label]) => (
+          {AUDIENCES.filter(([key]) => drafts[key]).map(([key, label, icon, tone]) => (
             <div key={key} className="rounded-lg border border-line p-4">
               <div className="flex flex-wrap justify-between gap-2 mb-1">
-                <h4 className="text-sm font-bold">{label} <span className="font-normal text-xs text-soft">{drafts[key].written_by === "AI" ? "AI draft" : "Standard wording"}</span></h4>
+                <h4 className="text-sm font-semibold flex items-center gap-2"><IconTile icon={icon} tone={tone} />{label} <span className="font-normal text-xs text-soft">{drafts[key].written_by === "AI" ? "AI draft" : "Standard wording"}</span></h4>
                 <button type="button" onClick={() => onCopy(drafts[key].text)} className="link text-xs"><Copy size={12} /> Copy</button>
               </div>
               <p className="text-sm whitespace-pre-wrap break-words">{drafts[key].text}</p>
@@ -74,7 +74,7 @@ export function PostIncidentReport({ url, incident, onChange, onExport }) {
   };
 
   return (
-    <Card title="Post-incident report" data-testid="report">
+    <Card title="Post-incident report" icon={FileText} tone="blue" data-testid="report">
       <div className="space-y-3">
         {[["What fixed it", fix, setFix, "fix-summary"], ["Follow-up actions, with an owner and date", actions, setActions, "follow-up"]].map(([label, value, set, id]) => (
           <label key={id} className="block text-sm font-semibold">{label}
@@ -82,7 +82,7 @@ export function PostIncidentReport({ url, incident, onChange, onExport }) {
               className="field block h-20 mt-1 font-normal" />
           </label>
         ))}
-        <button type="button" data-testid="create-report" onClick={create} disabled={busy} className="btn-secondary">
+        <button type="button" data-testid="create-report" onClick={create} disabled={busy} className="btn-primary">
           {busy ? "Creating..." : "Save and create report"}
         </button>
       </div>
@@ -95,8 +95,8 @@ export function PostIncidentReport({ url, incident, onChange, onExport }) {
             </div>
           )}
           {report.sections.map((s) => (
-            <div key={s.heading} className="mb-3 text-sm">
-              <h4 className="font-bold">{s.heading}</h4>
+            <div key={s.heading} className="mb-3 text-sm border-l-4 border-brand-line pl-3">
+              <h4 className="font-semibold text-blue-800">{s.heading}</h4>
               <p className="whitespace-pre-wrap break-words">{s.text}</p>
             </div>
           ))}

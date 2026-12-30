@@ -89,6 +89,18 @@
         @apply px-3 py-1.5 text-xs;
     }
 
+    .btn-confirm {
+        @apply btn btn-small bg-green-50 text-green-800 border border-green-300 hover:bg-green-100;
+    }
+
+    .btn-reject {
+        @apply btn btn-small bg-white text-red-700 border border-red-200 hover:bg-red-50;
+    }
+
+    .incident-head {
+        background: linear-gradient(100deg, #0F1F47 0%, #1A327C 60%, #2348E8 130%);
+    }
+
     .link {
         @apply inline-flex items-center gap-1 text-brand font-medium hover:underline cursor-pointer;
     }

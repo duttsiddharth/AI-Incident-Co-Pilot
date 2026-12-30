@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
-import { Card, Empty, Loading, PriorityBadge, StatusBadge } from "./components/kit";
+import { Card, Empty, IconTile, Loading, PriorityBadge, StatusBadge } from "./components/kit";
 import { EvidenceLevel, editedCause, editedSteps, levelLabel } from "./components/incident/EvidencePanel";
 import IncidentView from "./components/incident/IncidentView";
 import ExtraInputs, { EMPTY_EXTRAS } from "./components/incident/ExtraInputs";
@@ -9,8 +9,8 @@ import { ImportPastIncidents, ORIGINS } from "./components/incident/PastIncident
 import { changeTiming, showTime } from "./components/incident/Timeline";
 import axios from "axios";
 import {
-  ArrowClockwise, CaretLeft, CaretRight, ChartBar, ChartLine, CheckCircle, ClipboardText, Clock, ClockCounterClockwise,
-  FilePdf, MagnifyingGlass, Play, Pulse, ShieldCheck, SquaresFour, Stop, Timer, TrendUp, WarningCircle, X,
+  ArrowClockwise, CaretLeft, CaretRight, ChartBar, ChartLine, Clipboard, ClipboardText, Clock, ClockCounterClockwise,
+  FilePdf, FileText, MagnifyingGlass, Play, Pulse, ShieldCheck, SquaresFour, Stop, Ticket, Timer, TrendUp, UserCheck, WarningCircle, X,
 } from "@phosphor-icons/react";
 import { Toaster, toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -508,17 +508,13 @@ function App() {
             {/* Once there is an answer the ticket folds to one line, so the answer gets the full width */}
             {!ticketOpen && (
               <div className="panel px-4 py-2 flex items-center gap-3 text-sm" data-testid="ticket-bar">
-                <p className="truncate min-w-0 flex-1"><b className="font-semibold">Ticket</b> <span className="text-soft">{ticketText.replace(/\s+/g, " ")}</span></p>
+                <p className="truncate min-w-0 flex-1"><Ticket size={16} weight="fill" className="inline -mt-0.5 mr-1.5 text-brand" /><b className="font-semibold">Ticket</b> <span className="text-soft">{ticketText.replace(/\s+/g, " ")}</span></p>
                 <button onClick={() => setTicketOpen(true)} disabled={isAnalyzing} className="btn-secondary btn-small" data-testid="edit-ticket">Edit ticket</button>
                 <button onClick={newTicket} disabled={isAnalyzing} className="btn-secondary btn-small" data-testid="new-ticket">New ticket</button>
               </div>
             )}
             <div className="lg:col-span-5 xl:col-span-4 min-w-0" hidden={!ticketOpen}>
-              <Card>
-                <div className="flex justify-between items-baseline mb-2">
-                  <label htmlFor="ticket" className="text-sm font-semibold">Incident ticket</label>
-                  <span className="text-xs text-soft">{ticketText.length.toLocaleString()} characters</span>
-                </div>
+              <Card title={<label htmlFor="ticket">Incident ticket</label>} icon={Ticket} tone="blue" action={<span className="text-xs text-soft">{ticketText.length.toLocaleString()} characters</span>}>
                 <textarea id="ticket" data-testid="ticket-textarea" className="field h-40 xl:h-44 font-mono text-[13px] leading-relaxed resize-y"
                   placeholder="Paste the ticket here: what happened, when it started, who is affected and any error messages."
                   value={ticketText} onChange={(e) => setTicketText(e.target.value)} disabled={isAnalyzing} />
@@ -526,7 +522,7 @@ function App() {
                 <div className="flex flex-wrap gap-2">
                   {SAMPLE_TICKETS.map((s, i) => (
                     <button key={i} onClick={() => { setTicketText(s.ticket); setResult(null); }} disabled={isAnalyzing}
-                      className="btn-secondary btn-small" data-testid={`sample-ticket-${i}`}>{s.title}</button>
+                      className="btn btn-small bg-brand-tint text-brand-dark border border-brand-line hover:border-brand" data-testid={`sample-ticket-${i}`}><Clipboard size={13} /> {s.title}</button>
                   ))}
                 </div>
                 <ExtraInputs value={extras} onChange={setExtras} disabled={isAnalyzing} />
@@ -546,10 +542,10 @@ function App() {
                 <div className="panel">
                   <Empty icon={ClipboardText} title="No ticket analyzed yet">Paste a ticket or pick a sample, then choose Analyze ticket.</Empty>
                   <ul className="grid sm:grid-cols-3 border-t border-line divide-y sm:divide-y-0 sm:divide-x divide-line text-sm">
-                    {[["Causes you can check", "Each possible cause links to the ticket line, alert or runbook behind it."],
-                      ["A person decides", "You confirm or reject causes. The app never changes or restarts a system."],
-                      ["Ready for the write-up", "Draft updates and a post-incident report, with the gaps marked."]].map(([title, text]) => (
-                      <li key={title} className="p-5"><p className="font-semibold flex items-center gap-2"><CheckCircle size={16} className="text-brand shrink-0" weight="fill" />{title}</p><p className="text-soft mt-1">{text}</p></li>
+                    {[["Causes you can check", "Each possible cause links to the ticket line, alert or runbook behind it.", MagnifyingGlass, "blue"],
+                      ["A person decides", "You confirm or reject causes. The app never changes or restarts a system.", UserCheck, "teal"],
+                      ["Ready for the write-up", "Draft updates and a post-incident report, with the gaps marked.", FileText, "violet"]].map(([title, text, icon, tone]) => (
+                      <li key={title} className="p-5"><p className="font-semibold flex items-center gap-2.5"><IconTile icon={icon} tone={tone} />{title}</p><p className="text-soft mt-1.5">{text}</p></li>
                     ))}
                   </ul>
                 </div>
