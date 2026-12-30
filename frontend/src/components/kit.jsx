@@ -4,9 +4,9 @@ import { Lightning, Warning, Info } from "@phosphor-icons/react";
 /** Small shared pieces, so every screen looks the same */
 
 export const Card = ({ title, note, action, className = "", children, ...rest }) => (
-  <section className={`panel p-4 sm:p-5 ${className}`} {...rest}>
+  <section className={`panel p-4 ${className}`} {...rest}>
     {title && (
-      <div className="flex flex-wrap justify-between items-start gap-2 mb-3">
+      <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
         <div>
           <h3 className="text-sm font-semibold">{title}</h3>
           {note && <p className="text-xs text-soft mt-0.5">{note}</p>}
@@ -68,7 +68,7 @@ export function Sections({ items, active, onChange }) {
         {items.map((s) => (
           <button key={s.id} type="button" role="tab" id={`${id}-${s.id}`} aria-selected={active === s.id} aria-controls={`${id}-${s.id}-panel`}
             tabIndex={active === s.id ? 0 : -1} data-testid={`section-${s.id}`} onClick={() => onChange(s.id)}
-            className={`px-3 py-3 -mb-px text-sm font-medium whitespace-nowrap border-b-2 -outline-offset-2 ${active === s.id ? "border-brand text-brand" : "border-transparent text-soft hover:text-ink"}`}>
+            className={`px-3 py-2.5 -mb-px text-sm font-medium whitespace-nowrap border-b-2 -outline-offset-2 ${active === s.id ? "border-brand text-brand" : "border-transparent text-soft hover:text-ink"}`}>
             {s.label}{s.count > 0 && <span className="ml-1.5 rounded-full bg-canvas px-1.5 text-xs text-soft">{s.count}</span>}
           </button>
         ))}
