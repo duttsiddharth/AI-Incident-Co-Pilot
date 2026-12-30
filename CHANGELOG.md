@@ -2,6 +2,10 @@
 
 All new request and response fields are optional. No earlier field, route or runbook was removed.
 
+## 2.6 Less scrolling
+- The left menu is narrow, with a label under each icon.
+- After an analysis the ticket folds to one line, with Edit ticket and New ticket, and the answer takes the full width. Causes and steps are side by side.
+
 ## 2.5 New look and a clearer simulation
 - One layout for every screen: side navigation, SD Advisory colours, and the same incident view after an analysis and in the side panel. All tabs, features and addresses are kept.
 - Starting a simulation opens the dashboard and shows its progress on every tab, also after a reload. The first sample incident arrives after 1 to 2 seconds plus the AI's answer, then one every 10 to 20 seconds. Before, each wait was 15 to 45 seconds.

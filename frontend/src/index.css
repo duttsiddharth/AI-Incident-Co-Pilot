@@ -58,6 +58,21 @@
         box-shadow: 0 1px 2px rgb(15 31 71 / 0.05);
     }
 
+    /* Two columns when the panel itself is wide enough, whatever the window size */
+    .incident {
+        container-type: inline-size;
+    }
+
+    .side-by-side {
+        @apply grid gap-3 items-start;
+    }
+
+    @container (min-width: 780px) {
+        .side-by-side {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        }
+    }
+
     .btn {
         @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
     }

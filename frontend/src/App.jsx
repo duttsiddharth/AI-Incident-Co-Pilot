@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
 import { Card, Empty, Loading, PriorityBadge, StatusBadge } from "./components/kit";
 import { EvidenceLevel, editedCause, editedSteps, levelLabel } from "./components/incident/EvidencePanel";
@@ -224,10 +224,9 @@ function App() {
   const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
+  const [ticketOpen, setTicketOpen] = useState(true);
   const [loadingText, setLoadingText] = useState("");
   
-  const resultRef = useRef(null);
-
   // Dashboard state
   const [dashboard, setDashboard] = useState(null);
   const [incidents, setIncidents] = useState([]);
@@ -358,22 +357,23 @@ function App() {
   const handleAnalyze = async () => {
     if (!ticketText.trim()) { toast.error("Please enter a ticket"); return; }
     setIsAnalyzing(true);
+    setTicketOpen(false);
     setResult(null);
     try {
       const response = await axios.post(`${API}/analyze`, { ticket: ticketText, ...extras });
       setResult(response.data);
-      toast.success("Analysis complete");
     } catch (error) {
+      setTicketOpen(true);
       toast.error(typeof error.response?.data?.detail === "string" ? error.response.data.detail : "Analysis failed");
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  // On a narrow screen the answer is below the ticket, so bring it into view
-  useEffect(() => {
-    if ((isAnalyzing || result?.id) && window.innerWidth < 1280) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [isAnalyzing, result?.id]);
+  // Folding the ticket moves the answer up, so show it from the top
+  useEffect(() => { if (!ticketOpen) window.scrollTo(0, 0); }, [ticketOpen, result?.id]);
+
+  const newTicket = () => { setTicketText(""); setExtras(EMPTY_EXTRAS); setResult(null); setTicketOpen(true); };
 
   const toggleSimulation = async () => {
     setSimBusy(true);
@@ -458,29 +458,19 @@ function App() {
   );
 
   return (
-    <div className="min-h-screen lg:pl-60 pb-20 lg:pb-0">
+    <div className="min-h-screen lg:pl-20 pb-20 lg:pb-0">
       <Toaster position="bottom-right" mobileOffset={{ bottom: 76 }} richColors />
 
-      {/* Name and safety note, down the side on a wide screen */}
-      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-60 bg-ink text-white flex-col justify-between z-30">
-        <div className="h-[73px] px-5 flex items-center gap-3 border-b border-white/10">
-          <span className="w-9 h-9 rounded-lg bg-brand flex items-center justify-center shrink-0"><ShieldCheck size={20} weight="bold" /></span>
-          <div>
-            <p className="text-sm font-semibold leading-tight">AI Incident Co-Pilot</p>
-            <p className="text-xs text-[#B9CBF3]">SD Advisory</p>
-          </div>
-        </div>
-        <div className="p-5 text-xs text-[#B9CBF3] leading-relaxed">
-          <p className="font-semibold text-white mb-1">Prototype</p>
-          <p>Don&apos;t enter personal or confidential data.</p>
-        </div>
+      {/* A narrow menu on the left of a wide screen, along the bottom of a phone */}
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-20 bg-ink text-white justify-center z-30" aria-hidden="true">
+        <span className="mt-3 w-9 h-9 rounded-lg bg-brand flex items-center justify-center shrink-0"><ShieldCheck size={20} weight="bold" /></span>
       </aside>
 
       <nav data-testid="nav-tabs" aria-label="Main"
-        className="fixed z-40 bottom-0 inset-x-0 flex bg-white border-t border-line lg:right-auto lg:bottom-auto lg:top-[73px] lg:w-60 lg:flex-col lg:gap-1 lg:p-3 lg:bg-transparent lg:border-0">
+        className="fixed z-40 bottom-0 inset-x-0 flex bg-white border-t border-line lg:right-auto lg:bottom-auto lg:top-[60px] lg:w-20 lg:flex-col lg:gap-1 lg:p-1.5 lg:bg-transparent lg:border-0">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button key={id} data-testid={`tab-${id}`} onClick={() => setActiveTab(id)} aria-current={activeTab === id ? "page" : undefined}
-            className={`flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 px-1 lg:px-3 py-2 lg:py-2.5 lg:rounded-lg text-[11px] lg:text-sm font-medium transition-colors -outline-offset-2 ${
+            className={`flex-1 lg:flex-none flex flex-col items-center gap-1 px-1 py-2 lg:rounded-lg text-[11px] font-medium transition-colors -outline-offset-2 ${
               activeTab === id ? "text-brand lg:text-white lg:bg-white/10" : "text-soft lg:text-[#B9CBF3] lg:hover:bg-white/5 lg:hover:text-white"}`}>
             <Icon size={20} weight={activeTab === id ? "fill" : "regular"} /> {label}
           </button>
@@ -488,11 +478,11 @@ function App() {
       </nav>
 
       <header className="sticky top-0 z-20 bg-white border-b border-line">
-        <div className="lg:h-[72px] px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <div className="lg:h-[60px] px-4 sm:px-6 py-3 lg:py-0 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="lg:hidden text-xs text-soft">AI Incident Co-Pilot</p>
-            <h1 className="text-lg font-semibold leading-tight flex items-center gap-2">{tab.label}<span className="lg:hidden chip bg-amber-100 text-amber-900">Prototype</span></h1>
-            <p className="hidden sm:block text-sm text-soft truncate">{tab.about}</p>
+            <p className="text-xs text-soft">AI Incident Co-Pilot</p>
+            <div className="flex items-center gap-2 leading-tight"><h1 className="text-lg font-semibold leading-tight">{tab.label}</h1><span className="lg:hidden chip bg-amber-100 text-amber-900">Prototype</span>
+              <span className="hidden xl:inline text-sm font-normal text-soft truncate">{tab.about}</span></div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="hidden lg:inline-flex chip bg-amber-100 text-amber-900">Prototype</span>
@@ -510,18 +500,26 @@ function App() {
         )}
       </header>
 
-      <main className="max-w-[1600px] mx-auto p-4 sm:p-6">
+      <main className="max-w-[1600px] mx-auto p-4 sm:px-6 sm:py-4">
 
         {/* ═══════════ ANALYZE TAB ═══════════ */}
         {activeTab === "analyze" && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
-            <div className="xl:col-span-4 space-y-4 min-w-0">
+          <div className={ticketOpen ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-start" : "space-y-3"}>
+            {/* Once there is an answer the ticket folds to one line, so the answer gets the full width */}
+            {!ticketOpen && (
+              <div className="panel px-4 py-2 flex items-center gap-3 text-sm" data-testid="ticket-bar">
+                <p className="truncate min-w-0 flex-1"><b className="font-semibold">Ticket</b> <span className="text-soft">{ticketText.replace(/\s+/g, " ")}</span></p>
+                <button onClick={() => setTicketOpen(true)} disabled={isAnalyzing} className="btn-secondary btn-small" data-testid="edit-ticket">Edit ticket</button>
+                <button onClick={newTicket} disabled={isAnalyzing} className="btn-secondary btn-small" data-testid="new-ticket">New ticket</button>
+              </div>
+            )}
+            <div className="lg:col-span-5 xl:col-span-4 min-w-0" hidden={!ticketOpen}>
               <Card>
                 <div className="flex justify-between items-baseline mb-2">
                   <label htmlFor="ticket" className="text-sm font-semibold">Incident ticket</label>
                   <span className="text-xs text-soft">{ticketText.length.toLocaleString()} characters</span>
                 </div>
-                <textarea id="ticket" data-testid="ticket-textarea" className="field h-56 font-mono text-[13px] leading-relaxed resize-y"
+                <textarea id="ticket" data-testid="ticket-textarea" className="field h-40 xl:h-44 font-mono text-[13px] leading-relaxed resize-y"
                   placeholder="Paste the ticket here: what happened, when it started, who is affected and any error messages."
                   value={ticketText} onChange={(e) => setTicketText(e.target.value)} disabled={isAnalyzing} />
                 <p className="text-xs text-soft mt-3 mb-1.5">Or try a sample ticket</p>
@@ -539,7 +537,7 @@ function App() {
               </Card>
             </div>
 
-            <div ref={resultRef} className="xl:col-span-8 min-w-0 scroll-mt-24">
+            <div className="lg:col-span-7 xl:col-span-8 min-w-0">
               {isAnalyzing ? (
                 <div className="panel"><Loading>{loadingText || "Reading the ticket..."}</Loading></div>
               ) : result ? (

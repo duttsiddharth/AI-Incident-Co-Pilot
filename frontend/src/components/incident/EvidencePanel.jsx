@@ -55,16 +55,16 @@ export default function EvidencePanel({ incident, onJudge, onCopy }) {
   const text = (id) => evidence.find((e) => e.id === id)?.text;
 
   return (
-    <div className="space-y-4" data-testid="evidence-panel">
+    <div className="space-y-3" data-testid="evidence-panel">
       {!incident.runbook_match && (
         <p className="notice" data-testid="no-runbook">
           No runbook covers this ticket. The steps below are general advice.
         </p>
       )}
 
-      <Card title="Impact">
-        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-          {[["Users", impact.users], ["Service", impact.service], ["Business effect", impact.business]].map(([label, id]) => (
+      <Card>
+        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm" aria-label="Impact">
+          {[["Users affected", impact.users], ["Service affected", impact.service], ["Business effect", impact.business]].map(([label, id]) => (
             <div key={label}>
               <dt className="text-xs font-medium text-soft">{label}</dt>
               <dd className={`break-words ${id ? "" : "text-soft"}`}>{text(id)?.replace(/^[A-Z ]{4,30}:\s*/, "") || "Not stated"}</dd>
@@ -73,6 +73,8 @@ export default function EvidencePanel({ incident, onJudge, onCopy }) {
         </dl>
       </Card>
 
+      <div className="side-by-side">
+      <div className="space-y-3 min-w-0">
       {editedCause(incident) && (
         <Card title="Root cause, edited by a person"><p className="text-sm whitespace-pre-wrap">{editedCause(incident)}</p></Card>
       )}
@@ -81,7 +83,7 @@ export default function EvidencePanel({ incident, onJudge, onCopy }) {
         {hypotheses.length === 0 && <p className="text-sm text-soft">No possible cause was found.</p>}
         <ol className="divide-y divide-line">
           {hypotheses.map((h) => (
-            <li key={h.id} data-testid={`hypothesis-${h.id}`} className={`py-4 first:pt-0 last:pb-0 text-sm ${h.status === "REJECTED" ? "opacity-70" : ""}`}>
+            <li key={h.id} data-testid={`hypothesis-${h.id}`} className={`py-3 first:pt-0 last:pb-0 text-sm ${h.status === "REJECTED" ? "opacity-70" : ""}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`font-semibold ${h.status === "REJECTED" ? "line-through" : ""}`}>{h.cause}</span>
                 <EvidenceLevel level={h.evidence_level} />
@@ -102,6 +104,8 @@ export default function EvidencePanel({ incident, onJudge, onCopy }) {
         </ol>
       </Card>
 
+      </div>
+      <div className="space-y-3 min-w-0">
       <Card title={editedSteps(incident) ? "Steps, edited by a person" : "Recommended steps"} action={
         <button type="button" onClick={() => onCopy(incident.resolution_steps)} className="link text-xs"><Copy size={12} /> Copy</button>
       }>
@@ -125,6 +129,8 @@ export default function EvidencePanel({ incident, onJudge, onCopy }) {
           </ul>
         ) : <p className="text-sm text-soft">No facts were picked out. Check the ticket yourself.</p>}
       </Card>
+      </div>
+      </div>
     </div>
   );
 }
