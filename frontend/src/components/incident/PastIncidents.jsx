@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import { ClockCounterClockwise } from "@phosphor-icons/react";
 import { Card } from "../kit";
 
 export const ORIGINS = { SAMPLE: "made-up sample", IMPORTED: "from your imported list", OWN: "from this session" };
@@ -53,18 +54,18 @@ export function ImportPastIncidents({ url, disabled }) {
 }
 
 export default function PastIncidents({ items = [] }) {
-  if (!items.length) return <Card title="Similar past incidents" data-testid="past-incidents"><p className="text-sm text-soft">No past incident shares enough words with this ticket.</p></Card>;
+  if (!items.length) return <Card title="Similar past incidents" icon={ClockCounterClockwise} tone="teal" data-testid="past-incidents"><p className="text-sm text-soft">No past incident shares enough words with this ticket.</p></Card>;
   const sample = items.every((i) => i.origin === "SAMPLE");
   return (
-    <Card title="Similar past incidents" data-testid="past-incidents">
+    <Card title="Similar past incidents" icon={ClockCounterClockwise} tone="teal" data-testid="past-incidents">
       {sample && <p className="text-xs font-semibold text-amber-900 mb-2">Made-up sample to show the feature. It isn&apos;t used as evidence.</p>}
-      <ul className="divide-y divide-line text-sm">
+      <ul className="space-y-3 text-sm">
         {items.map((p, i) => (
-          <li key={i} className="py-3 first:pt-0 last:pb-0 space-y-1 break-words">
+          <li key={i} className="rounded-lg border border-line border-l-4 border-l-teal-600 p-3 space-y-1 break-words">
             <b>{p.ref || "Past incident"}</b> <span className="text-xs text-soft">{[p.date, ORIGINS[p.origin]].filter(Boolean).join(", ")}</span>
             <p>{p.summary}</p>
-            <p><b>Cause:</b> {p.cause || "Not recorded"}</p>
-            <p><b>Fix:</b> {p.fix || "Not recorded"}</p>
+            <p><b className="text-blue-800">Cause:</b> {p.cause || "Not recorded"}</p>
+            <p><b className="text-teal-800">Fix:</b> {p.fix || "Not recorded"}</p>
             <p className="text-xs text-soft">Matched on: {p.shared_words.join(", ")}</p>
           </li>
         ))}
