@@ -136,6 +136,23 @@ CORS_ORIGINS=http://localhost:3000
 REACT_APP_BACKEND_URL=http://localhost:8001
 ```
 
+## Sessions and Limits
+
+Each browser makes a random session ID and sends it as `X-Session-ID` (32 to 64 letters, digits, `-` or `_`). The API returns incidents only to the session that created them. This keeps visitors apart in a public demo. It isn't a user login, so don't use it for confidential data.
+
+Requests without a session ID can still use `/api/analyze`, but can't list, open or edit incidents, or start a simulation. For live updates, send the session ID as the first WebSocket message.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ANALYSES_PER_HOUR` | 20 | AI analyses for one visitor |
+| `ANALYSES_PER_DAY` | 300 | AI analyses for everyone together |
+| `SIMULATION_MAX_INCIDENTS` | 5 | Incidents before a simulation stops |
+| `SIMULATION_MAX_MINUTES` | 10 | Minutes before a simulation stops |
+| `MAX_SIMULATIONS` | 5 | Simulations running at once |
+| `CORS_ORIGINS` | The live site and `http://localhost:3000` | Websites that can call the API from a browser |
+
+Limits are counted in memory and reset when the service restarts.
+
 ## API Endpoints
 
 | Method | Endpoint | Description |
