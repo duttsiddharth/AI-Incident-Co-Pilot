@@ -96,6 +96,10 @@ def test_the_report_lists_what_is_missing_and_never_fills_it(app, monkeypatch):
         assert text["Confirmed cause"] == "RTP ports blocked" and text["What fixed it"] == "Reopened the ports"
         assert "minutes after it was opened" in text["Times"] and "status set to resolved" in text["Timeline"]
         assert body["gaps"] == ["When the trouble began", "The effect on the business"]
+        parts = body["details"]
+        assert (parts["confirmed_cause"], parts["fix"], parts["business"]) == ("RTP ports blocked", "Reopened the ports", "")
+        assert parts["causes"][0]["status"] == "CONFIRMED" and "Ticket item 3" in parts["causes"][0]["sources"]
+        assert parts["causes"][1]["sources"] == "none" and parts["timeline"][-1]["text"] == "Marked as resolved"
     run(steps)
 
 

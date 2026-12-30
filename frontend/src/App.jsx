@@ -3,6 +3,7 @@ import MonitoringDashboard from './components/ui/MonitoringDashboard';
 import EvidencePanel, { EvidenceLevel, editedCause, editedSteps, levelLabel, levelNote } from "./components/incident/EvidencePanel";
 import ExtraInputs, { EMPTY_EXTRAS } from "./components/incident/ExtraInputs";
 import { PostIncidentReport, Updates } from "./components/incident/Closeout";
+import { buildReportPDF } from "./components/incident/reportPdf";
 import PastIncidents, { ImportPastIncidents, ORIGINS } from "./components/incident/PastIncidents";
 import Timeline, { SampleNote, changeTiming, showTime } from "./components/incident/Timeline";
 import "./App.css";
@@ -156,11 +157,7 @@ const startPDF = (title) => {
 };
 
 const exportReportPDF = (report, id) => {
-  const { doc, addSection } = startPDF(report.title);
-  if (report.sample_data) addSection("NOTE", "This report uses made-up sample alerts or changes, not data from a real system.");
-  if (report.gaps.length) addSection("STILL MISSING", report.gaps.map((g) => `- ${g}`).join("\n"));
-  report.sections.forEach((s) => addSection(s.heading.toUpperCase(), s.text));
-  doc.save(`post-incident-report-${id.slice(0, 8)}.pdf`);
+  buildReportPDF(report, id).save(`post-incident-report-${id.slice(0, 8)}.pdf`);
   toast.success("Report downloaded");
 };
 

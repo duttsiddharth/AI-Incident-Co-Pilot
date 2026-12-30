@@ -26,6 +26,7 @@ Rules: under 90 words each, plain sentences, only facts in the record. If cause_
 Don't say who is working on it, what has been done, or when it will be fixed, unless the record says so.
 End each with "Next update: [add time]"."""
 
+STATUS_EVENTS = {"OPEN": "Incident opened in this app", "IN_PROGRESS": "Work started", "RESOLVED": "Marked as resolved"}
 STATUS = {"OPEN": "being looked into", "IN_PROGRESS": "being worked on", "RESOLVED": "resolved"}
 
 
@@ -180,5 +181,19 @@ def post_incident(inc: dict) -> dict:
         ("Timeline", "\n".join(timeline) or "None recorded"),
         ("Follow-up actions", need(inc.get("follow_up_actions") or "", "Follow-up actions, each with an owner and date")),
     ]
-    return {"title": "Post-incident report", "sample_data": bool(inc.get("sample_data")), "gaps": gaps,
+    # The same facts in parts, so the page and PDF can lay them out. An empty value means "not recorded".
+    details = {
+        "priority": inc.get("priority"), "status": inc.get("status"),
+        "started": _show(inc.get("started")), "opened": _show(created), "resolved": _show(ended) if resolved else "",
+        "minutes_open": round((ended - created).total_seconds() / 60) if resolved and created and ended else None,
+        "users": r["users_affected"], "service": r["service_affected"], "business": r["business_effect"],
+        "confirmed_cause": inc.get("confirmed_cause") or "", "fix": r["fix"], "follow_up": inc.get("follow_up_actions") or "",
+        "causes": [{"cause": h["cause"], "level": h["evidence_level"], "status": h["status"], "sources": c.split(" Sources: ")[-1]}
+                   for h, c in zip(inc.get("hypotheses") or [], considered)],
+        "changes": [{"ref": c["ref"], "component": c["component"], "text": c["text"], "minutes_before": c["minutes_before"],
+                     "same_component": c["same_component"]} for c in inc.get("changes") or [] if c["timing"] == "BEFORE"],
+        "timeline": [{"time": _show(e["time"]), "kind": e["kind"], "component": e["component"], "text": e["text"]} for e in inc.get("timeline") or []]
+        + [{"time": _show(s["at"]), "kind": "status", "component": "", "text": STATUS_EVENTS.get(s["status"], s["status"])} for s in inc.get("status_history") or []],
+    }
+    return {"title": "Post-incident report", "sample_data": bool(inc.get("sample_data")), "gaps": gaps, "details": details,
             "sections": [{"heading": h, "text": t} for h, t in sections]}
