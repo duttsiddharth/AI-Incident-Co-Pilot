@@ -1,16 +1,20 @@
-from fastapi import FastAPI, APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List, Optional, Dict
+from typing import List, Literal, Optional, Dict
+import hashlib
+import re
+import time
 import uuid
 from datetime import datetime, timezone
 import json
 import asyncio
 import random
+from collections import deque
 
 # Load environment variables
 ROOT_DIR = Path(__file__).parent
@@ -93,20 +97,82 @@ in_memory_incidents: Dict[str, dict] = {}
 # SLA Configuration
 SLA_TARGETS = {"P1": 60, "P2": 240, "P3": 1440}
 
-# Simulation state
-simulation_running = False
-simulation_task = None
-active_connections: List[WebSocket] = []
+# Limits. Each can be changed with an environment variable of the same name.
+def env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+ANALYSES_PER_HOUR = env_int("ANALYSES_PER_HOUR", 20)  # for one visitor
+ANALYSES_PER_DAY = env_int("ANALYSES_PER_DAY", 300)  # for everyone together
+SIMULATION_MAX_INCIDENTS = env_int("SIMULATION_MAX_INCIDENTS", 5)
+SIMULATION_MAX_MINUTES = env_int("SIMULATION_MAX_MINUTES", 10)
+MAX_SIMULATIONS = env_int("MAX_SIMULATIONS", 5)
+MAX_PAGE_SIZE = 100
+MAX_CONNECTIONS = 100
+
+class AnalysisLimits:
+    """Counts AI analyses in memory. The counts reset when the service restarts."""
+
+    def __init__(self):
+        self.visitors: Dict[str, deque] = {}
+        self.everyone: deque = deque()
+
+    def check(self, visitor: str) -> Optional[str]:
+        """Count one analysis. Return a message if a limit is reached, otherwise None."""
+        now = time.time()
+        while self.everyone and now - self.everyone[0] > 86400:
+            self.everyone.popleft()
+        for key in [k for k, times in self.visitors.items() if now - times[-1] > 3600]:
+            del self.visitors[key]
+        times = self.visitors.get(visitor, deque())
+        while times and now - times[0] > 3600:
+            times.popleft()
+        if len(times) >= ANALYSES_PER_HOUR:
+            return "You've reached this demo's hourly limit. Please try again later."
+        if len(self.everyone) >= ANALYSES_PER_DAY:
+            return "This demo has reached its limit for today. Please try again tomorrow."
+        times.append(now)
+        self.visitors[visitor] = times
+        self.everyone.append(now)
+        return None
+
+limits = AnalysisLimits()
+
+# Private sessions. The browser makes a random ID and sends it with every request.
+# Only a hash of it is stored, as "owner", and it is never returned.
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{32,64}")
+
+def owner_from(session_id: str) -> str:
+    return hashlib.sha256(session_id.encode()).hexdigest()
+
+def get_owner(request: Request) -> Optional[str]:
+    session_id = request.headers.get("x-session-id")
+    if session_id is None:
+        return None
+    if not SESSION_ID.fullmatch(session_id):
+        raise HTTPException(400, "Invalid session ID")
+    return owner_from(session_id)
+
+def visitor_address(request: Request) -> str:
+    """Prefer the address set by the host's proxy. A caller can fill in the start of x-forwarded-for."""
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    return request.headers.get("cf-connecting-ip") or forwarded or (request.client.host if request.client else "unknown")
+
+# Running simulations and live connections, by owner
+simulations: Dict[str, asyncio.Task] = {}
+active_connections: Dict[WebSocket, str] = {}
 
 # Pydantic Models
 class TicketInput(BaseModel):
     ticket: str
 
 class IncidentUpdate(BaseModel):
-    status: Optional[str] = None
-    summary: Optional[str] = None
-    root_cause: Optional[str] = None
-    resolution_steps: Optional[str] = None
+    status: Optional[Literal["OPEN", "IN_PROGRESS", "RESOLVED"]] = None
+    summary: Optional[str] = Field(None, max_length=10000)
+    root_cause: Optional[str] = Field(None, max_length=10000)
+    resolution_steps: Optional[str] = Field(None, max_length=10000)
 
 class Incident(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -191,12 +257,44 @@ def calculate_sla_status(inc: dict) -> dict:
     inc['sla_breached'] = elapsed > inc.get('sla_target_minutes', 1440)
     return inc
 
-async def broadcast(data: dict):
-    for conn in active_connections:
+async def broadcast(owner: str, data: dict):
+    """Send an incident to its owner's open pages only."""
+    for conn, conn_owner in list(active_connections.items()):
+        if conn_owner != owner:
+            continue
         try:
             await conn.send_json(data)
-        except:
-            pass
+        except Exception:
+            active_connections.pop(conn, None)
+
+def public(inc: dict) -> dict:
+    return {k: v for k, v in inc.items() if k not in ("owner", "_id")}
+
+async def find_incidents(owner: Optional[str], cap: int) -> List[dict]:
+    if owner is None:
+        return []
+    database = get_db()
+    if database is not None:
+        return await database.incidents.find({"owner": owner}, {"_id": 0, "owner": 0}).to_list(cap)
+    return [public(i) for i in in_memory_incidents.values() if i.get("owner") == owner]
+
+def read_reply(text: str) -> Optional[dict]:
+    """Return the model's JSON reply, or None if it can't be trusted to hold a priority and a summary."""
+    try:
+        data = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not data.get("summary"):
+        return None
+    match = re.match(r"P[123]\b", str(data.get("priority", "")).strip().upper())
+    if not match:
+        return None
+    data["priority"] = match.group()
+    try:
+        data["confidence_score"] = min(100, max(0, int(data.get("confidence_score"))))
+    except (TypeError, ValueError, OverflowError):
+        data["confidence_score"] = 0
+    return data
 
 # Routes
 @api_router.get("/")
@@ -205,17 +303,27 @@ async def root():
 
 @api_router.get("/health")
 async def health():
-    return {"status": "healthy", "db_connected": get_db() is not None, "simulation_running": simulation_running}
+    return {"status": "healthy", "db_connected": get_db() is not None, "simulation_running": bool(simulations)}
 
 @api_router.post("/analyze", response_model=Incident)
-async def analyze_ticket(input: TicketInput):
+async def analyze_ticket(input: TicketInput, request: Request, owner: Optional[str] = Depends(get_owner)):
+    # Without a session ID the analysis is returned but can't be looked up again
+    return await run_analysis(input, owner or owner_from(uuid.uuid4().hex), visitor_address(request))
+
+async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident:
     if not input.ticket.strip():
         raise HTTPException(400, "Ticket text is required")
     valid, msg = check_guardrails(input.ticket)
     if not valid:
         raise HTTPException(400, msg)
     
-    logger.info(f"Analyzing: {input.ticket[:80]}...")
+    if not groq_client:
+        raise HTTPException(500, "GROQ_API_KEY not configured")
+    limit_message = limits.check(visitor)
+    if limit_message:
+        raise HTTPException(429, limit_message)
+    
+    logger.info(f"Analyzing a ticket of {len(input.ticket)} characters")
     
     try:
         # Retrieve runbook context via BM25 RAG
@@ -232,33 +340,22 @@ Return this exact JSON structure:
 
 Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service (10-100 users), P3=Minor issue (<10 users)"""
 
-        if not groq_client:
-            raise HTTPException(500, "GROQ_API_KEY not configured")
-
-        response = await ask_groq([
+        messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": input.ticket}
-        ])
+        ]
         
-        # Parse JSON response
-        try:
-            text = response
-            if "```json" in text:
-                text = text.split("```json")[1].split("```")[0]
-            elif "```" in text:
-                text = text.split("```")[1].split("```")[0]
-            data = json.loads(text.strip())
-        except Exception:
-            data = {"summary": response[:200], "priority": "P3", "root_cause": "See summary", 
-                    "resolution_steps": response, "bridge_update": "N/A", "confidence_score": 50}
+        # Never guess a priority: ask once more, then report the problem
+        data = read_reply(await ask_groq(messages)) or read_reply(await ask_groq(messages))
+        if data is None:
+            logger.error("The AI reply could not be read")
+            raise HTTPException(503, "The AI reply couldn't be read, so no priority was set. Please try again, or assess this incident yourself.")
         
         def norm(v):
             return "\n".join(v) if isinstance(v, list) else str(v) if v else ""
         
-        priority = data.get("priority", "P3")
-        if priority not in ("P1", "P2", "P3"):
-            priority = "P3"
-        confidence = min(100, max(0, int(data.get("confidence_score", 50))))
+        priority = data["priority"]
+        confidence = data["confidence_score"]
         
         incident = Incident(
             ticket=input.ticket,
@@ -269,7 +366,7 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
             bridge_update=norm(data.get("bridge_update", "N/A")),
             confidence_score=confidence,
             confidence_band=get_confidence_band(confidence),
-            needs_human_review=confidence < 80,
+            needs_human_review=True,  # the score is the model's own estimate, so a person always checks
             key_signals=extract_key_signals(input.ticket, priority),
             sla_target_minutes=SLA_TARGETS.get(priority, 1440)
         )
@@ -280,11 +377,11 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
         
         database = get_db()
         if database is not None:
-            await database.incidents.insert_one(doc)
+            await database.incidents.insert_one({**doc, "owner": owner})
         else:
-            in_memory_incidents[incident.id] = doc
+            in_memory_incidents[incident.id] = {**doc, "owner": owner}
         
-        await broadcast({"type": "incident", "data": doc})
+        await broadcast(owner, {"type": "incident", "data": doc})
         logger.info(f"Done: {incident.id} - {priority}")
         return incident
         
@@ -295,15 +392,19 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
         raise HTTPException(503, "The AI service isn't available right now. Please try again in a few minutes.")
 
 @api_router.get("/incidents")
-async def get_incidents(limit: int = 50, status: Optional[str] = None):
+async def get_incidents(limit: int = 50, status: Optional[str] = None, owner: Optional[str] = Depends(get_owner)):
+    limit = min(max(limit, 1), MAX_PAGE_SIZE)
     database = get_db()
-    if database is not None:
-        query = {"status": status} if status else {}
-        incidents = await database.incidents.find(query, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    if owner is None:
+        incidents = []
+    elif database is not None:
+        query = {"owner": owner, **({"status": status} if status else {})}
+        incidents = await database.incidents.find(query, {"_id": 0, "owner": 0}).sort("created_at", -1).limit(limit).to_list(limit)
     else:
-        incidents = list(in_memory_incidents.values())[-limit:]
+        incidents = await find_incidents(owner, limit)
         if status:
             incidents = [i for i in incidents if i.get('status') == status]
+        incidents = incidents[-limit:]
     return [calculate_sla_status(i) for i in incidents]
 
 @api_router.get("/incidents/search")
@@ -314,19 +415,22 @@ async def search_incidents(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     page: int = 1,
-    limit: int = 20
+    limit: int = 20,
+    owner: Optional[str] = Depends(get_owner)
 ):
+    page = min(max(page, 1), 10000)
+    limit = min(max(limit, 1), MAX_PAGE_SIZE)
     database = get_db()
     skip = (page - 1) * limit
 
-    if database is not None:
-        query = {}
+    if database is not None and owner is not None:
+        query = {"owner": owner}
         if priority:
             query["priority"] = priority
         if status:
             query["status"] = status
         if search:
-            query["summary"] = {"$regex": search, "$options": "i"}
+            query["summary"] = {"$regex": re.escape(search[:200]), "$options": "i"}
         if date_from or date_to:
             date_q = {}
             if date_from:
@@ -336,9 +440,9 @@ async def search_incidents(
             query["created_at"] = date_q
 
         total = await database.incidents.count_documents(query)
-        items = await database.incidents.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+        items = await database.incidents.find(query, {"_id": 0, "owner": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
     else:
-        all_items = list(in_memory_incidents.values())
+        all_items = await find_incidents(owner, 0)
         if priority:
             all_items = [i for i in all_items if i.get("priority") == priority]
         if status:
@@ -361,16 +465,20 @@ async def search_incidents(
     }
 
 @api_router.get("/incidents/{id}")
-async def get_incident(id: str):
+async def get_incident(id: str, owner: Optional[str] = Depends(get_owner)):
     database = get_db()
-    inc = await database.incidents.find_one({"id": id}, {"_id": 0}) if database is not None else in_memory_incidents.get(id)
-    if not inc:
+    if owner is None:
         raise HTTPException(404, "Not found")
-    return calculate_sla_status(inc)
+    inc = await database.incidents.find_one({"id": id, "owner": owner}) if database is not None else in_memory_incidents.get(id)
+    if not inc or inc.get("owner") != owner:
+        raise HTTPException(404, "Not found")
+    return calculate_sla_status(public(inc))
 
 @api_router.patch("/incidents/{id}")
-async def update_incident(id: str, update: IncidentUpdate):
+async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] = Depends(get_owner)):
     database = get_db()
+    if owner is None:
+        raise HTTPException(404, "Not found")
     data = {"updated_at": datetime.now(timezone.utc).isoformat()}
     
     if update.status:
@@ -385,23 +493,23 @@ async def update_incident(id: str, update: IncidentUpdate):
         data['resolution_steps'] = update.resolution_steps
     
     if database is not None:
-        result = await database.incidents.update_one({"id": id}, {"$set": data})
+        result = await database.incidents.update_one({"id": id, "owner": owner}, {"$set": data})
         if result.modified_count == 0:
             raise HTTPException(404, "Not found")
-        inc = await database.incidents.find_one({"id": id}, {"_id": 0})
+        inc = await database.incidents.find_one({"id": id, "owner": owner})
     else:
-        if id not in in_memory_incidents:
+        if in_memory_incidents.get(id, {}).get("owner") != owner:
             raise HTTPException(404, "Not found")
         in_memory_incidents[id].update(data)
         inc = in_memory_incidents[id]
     
-    await broadcast({"type": "update", "data": inc})
+    inc = public(inc)
+    await broadcast(owner, {"type": "update", "data": inc})
     return calculate_sla_status(inc)
 
 @api_router.get("/sla-dashboard", response_model=SLADashboard)
-async def get_dashboard():
-    database = get_db()
-    incidents = await database.incidents.find({}, {"_id": 0}).to_list(1000) if database is not None else list(in_memory_incidents.values())
+async def get_dashboard(owner: Optional[str] = Depends(get_owner)):
+    incidents = await find_incidents(owner, 1000)
     
     if not incidents:
         return SLADashboard(total_incidents=0, active_incidents=0, resolved_incidents=0, 
@@ -454,45 +562,51 @@ TEMPLATES = [
 ]
 
 @api_router.post("/simulate/start")
-async def start_sim():
-    global simulation_running, simulation_task
-    if simulation_running:
+async def start_sim(request: Request, owner: Optional[str] = Depends(get_owner)):
+    if owner is None:
+        raise HTTPException(400, "A session ID is required to start a simulation")
+    if owner in simulations:
         return {"status": "already_running"}
-    simulation_running = True
-    simulation_task = asyncio.create_task(run_sim())
+    if len(simulations) >= MAX_SIMULATIONS:
+        raise HTTPException(429, "Too many simulations are running. Please try again in a few minutes.")
+    simulations[owner] = asyncio.create_task(run_sim(owner, visitor_address(request)))
     return {"status": "started"}
 
 @api_router.post("/simulate/stop")
-async def stop_sim():
-    global simulation_running, simulation_task
-    simulation_running = False
-    if simulation_task:
-        simulation_task.cancel()
+async def stop_sim(owner: Optional[str] = Depends(get_owner)):
+    task = simulations.pop(owner, None)
+    if task:
+        task.cancel()
     return {"status": "stopped"}
 
 @api_router.get("/simulate/status")
-async def sim_status():
-    return {"running": simulation_running}
+async def sim_status(owner: Optional[str] = Depends(get_owner)):
+    return {"running": owner in simulations}
 
-async def run_sim():
-    global simulation_running
-    while simulation_running:
-        try:
+async def run_sim(owner: str, visitor: str):
+    """Create sample incidents for one session, then stop at the incident or time limit."""
+    async def create_incidents():
+        for _ in range(SIMULATION_MAX_INCIDENTS):
             await asyncio.sleep(random.randint(15, 45))
-            if not simulation_running:
-                break
-            await analyze_ticket(TicketInput(ticket=random.choice(TEMPLATES)))
-            logger.info("Simulated incident created")
-        except asyncio.CancelledError:
-            break
-        except Exception as e:
-            logger.error(f"Sim error: {e}")
-            await asyncio.sleep(5)
+            try:
+                await run_analysis(TicketInput(ticket=random.choice(TEMPLATES)), owner, visitor)
+                logger.info("Simulated incident created")
+            except HTTPException as e:
+                logger.error(f"Sim error: {e.detail}")
+                if e.status_code == 429:
+                    return
+
+    try:
+        await asyncio.wait_for(create_incidents(), SIMULATION_MAX_MINUTES * 60)
+    except asyncio.TimeoutError:
+        logger.info("Simulation reached its time limit")
+    finally:
+        if simulations.get(owner) is asyncio.current_task():
+            del simulations[owner]
 
 @api_router.get("/trends")
-async def get_trends():
-    database = get_db()
-    incidents = await database.incidents.find({}, {"_id": 0}).to_list(5000) if database is not None else list(in_memory_incidents.values())
+async def get_trends(owner: Optional[str] = Depends(get_owner)):
+    incidents = await find_incidents(owner, 5000)
 
     volume_by_date = {}
     mttr_by_date = {}
@@ -551,16 +665,27 @@ async def get_trends():
 
 @app.websocket("/ws/incidents")
 async def ws_endpoint(ws: WebSocket):
+    """The first message must be the session ID. Only that session's incidents are sent."""
     await ws.accept()
-    active_connections.append(ws)
     try:
+        session_id = await asyncio.wait_for(ws.receive_text(), 10)
+        if not SESSION_ID.fullmatch(session_id) or len(active_connections) >= MAX_CONNECTIONS:
+            await ws.close(code=1008)
+            return
+        active_connections[ws] = owner_from(session_id)
         while True:
             await ws.receive_text()
+    except asyncio.TimeoutError:
+        await ws.close(code=1008)
     except WebSocketDisconnect:
-        active_connections.remove(ws)
+        pass
+    finally:
+        active_connections.pop(ws, None)
 
 app.include_router(api_router)
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+DEFAULT_CORS_ORIGINS = "https://ai-incident-co-pilot-1.onrender.com,http://localhost:3000"
+CORS_ORIGINS = [o.strip() for o in (os.environ.get("CORS_ORIGINS") or DEFAULT_CORS_ORIGINS).split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
 @app.on_event("startup")
 async def startup():
@@ -568,5 +693,5 @@ async def startup():
 
 @app.on_event("shutdown")
 async def shutdown():
-    global simulation_running
-    simulation_running = False
+    for task in list(simulations.values()):
+        task.cancel()

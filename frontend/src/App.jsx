@@ -36,6 +36,21 @@ import { jsPDF } from "jspdf";
 const BACKEND_URL = import.meta.env.VITE_API_URL || "";
 const API = `${BACKEND_URL}/api`;
 
+// A random ID kept in this browser, so visitors only see their own incidents
+const SESSION_KEY = "incident-copilot-session";
+const newSessionId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+const getSessionId = () => {
+  try {
+    const id = localStorage.getItem(SESSION_KEY) || newSessionId();
+    localStorage.setItem(SESSION_KEY, id);
+    return id;
+  } catch {
+    return newSessionId(); // storage is blocked, so the session lasts until the page is closed
+  }
+};
+axios.defaults.headers.common["X-Session-ID"] = getSessionId();
+
 const SAMPLE_TICKETS = [
   {
     title: "SIP Registration Failure",
@@ -297,11 +312,11 @@ function App() {
         toast.info("Simulation stopped");
       } else {
         await axios.post(`${API}/simulate/start`);
-        toast.success("Simulation started - incidents will auto-generate");
+        toast.success("Simulation started - it stops by itself after a few incidents");
       }
       setSimulationRunning(!simulationRunning);
     } catch (error) {
-      toast.error("Simulation toggle failed");
+      toast.error(error.response?.data?.detail || "Simulation toggle failed");
     }
   };
 
