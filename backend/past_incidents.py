@@ -116,5 +116,5 @@ def as_evidence(matches: List[dict]) -> List[dict]:
     """Real matches only. A made-up incident can't support a cause."""
     real = [m for m in matches if m["origin"] != "SAMPLE"]
     return [{"id": f"P{n}", "kind": "past_incident", "source": f"Past incident {m['ref']}".strip(),
-             "text": f"{m['date']} {m['summary']} Cause: {m['cause'] or 'not recorded'}. Fix: {m['fix'] or 'not recorded'}.".strip()}
+             "text": f"{m['date']} {m['summary'][:250]} Cause: {m['cause'][:250] or 'not recorded'}. Fix: {m['fix'][:250] or 'not recorded'}.".strip()}
             for n, m in enumerate(real, 1)]
