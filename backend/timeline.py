@@ -162,13 +162,13 @@ def build(ticket: str, alerts_text: str, changes_text: str) -> dict:
 def as_evidence(built: dict) -> List[dict]:
     """Alert groups and the changes that could matter, in the form evidence.py uses."""
     items = []
-    for n, g in enumerate(built["alert_groups"][:12], 1):
+    for n, g in enumerate(built["alert_groups"][:10], 1):
         when = f"{g['first']} to {g['last']}, " if g["first"] and g["first"] != g["last"] else f"{g['first']}, " if g["first"] else ""
         items.append({"id": f"A{n}", "kind": "alert", "source": f"Alerts: {g['component'] or 'no component named'}",
-                      "text": f"{when}{g['count']} alert(s): " + "; ".join(m[:300] for m in g["messages"][:3])})
+                      "text": f"{when}{g['count']} alert(s): " + "; ".join(m[:160] for m in g["messages"][:3])})
     could_matter = [c for c in built["changes"] if c["timing"] in ("BEFORE", "UNKNOWN")]
-    for n, c in enumerate(could_matter[:8], 1):
+    for n, c in enumerate(could_matter[:6], 1):
         when = f"{c['time']}, {c['minutes_before']} minutes before the first sign of trouble" if c["timing"] == "BEFORE" else "time not known"
         items.append({"id": f"C{n}", "kind": "change", "source": f"Change {c['ref']}".strip(),
-                      "text": f"{when}, on {c['component'] or 'an unnamed component'}: {c['text'][:300]}"})
+                      "text": f"{when}, on {c['component'] or 'an unnamed component'}: {c['text'][:200]}"})
     return items
