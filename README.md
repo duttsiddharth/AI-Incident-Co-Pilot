@@ -149,7 +149,7 @@ Requests without a session ID can still use `/api/analyze`, but can't list, open
 | `SIMULATION_MAX_INCIDENTS` | 5 | Incidents before a simulation stops |
 | `SIMULATION_MAX_MINUTES` | 10 | Minutes before a simulation stops |
 | `MAX_SIMULATIONS` | 5 | Simulations running at once |
-| `CORS_ORIGINS` | The live site and `http://localhost:3000` | Websites that can call the API from a browser |
+| `CORS_ORIGINS` | The live site and `http://localhost:3000` | Websites that can call the API from a browser, separated by commas. `*` is ignored |
 
 Limits are counted in memory and reset when the service restarts.
 

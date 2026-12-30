@@ -19,7 +19,7 @@ services:
       - key: DB_NAME
         value: incident_copilot
       - key: CORS_ORIGINS
-        value: "*"
+        value: https://ai-incident-co-pilot-1.onrender.com
     healthCheckPath: /api/health
 
   # Frontend Static Site
