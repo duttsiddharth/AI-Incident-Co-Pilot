@@ -18,6 +18,7 @@ from collections import deque
 
 import evidence
 import past_incidents
+import reports
 import timeline
 
 # Load environment variables
@@ -57,7 +58,10 @@ def is_format_problem(error: Exception) -> bool:
     text = str(error).lower()
     return any(code in text for code in ('json_validate_failed', 'response_format', 'json_schema'))
 
-async def ask_groq(messages: List[dict], schema: dict = evidence.REPLY_SCHEMA) -> str:
+async def ask_groq(messages: List[dict]) -> str:
+    return await ask_model(messages, evidence.REPLY_SCHEMA)
+
+async def ask_model(messages: List[dict], schema: dict) -> str:
     """Return the reply from the first model that works. Retries short-lived errors up to three times.
     The model is held to the schema. If it can't follow it, it is asked again without that limit."""
     response_format = {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}}
@@ -196,6 +200,8 @@ class IncidentUpdate(BaseModel):
     summary: Optional[str] = Field(None, max_length=10000)
     root_cause: Optional[str] = Field(None, max_length=10000)
     resolution_steps: Optional[str] = Field(None, max_length=10000)
+    fix_summary: Optional[str] = Field(None, max_length=5000)
+    follow_up_actions: Optional[str] = Field(None, max_length=5000)
     hypothesis_id: Optional[str] = Field(None, max_length=10)
     hypothesis_status: Optional[Literal["POSSIBLE", "CONFIRMED", "REJECTED"]] = None
 
@@ -238,6 +244,10 @@ class Incident(BaseModel):
     status_history: List[dict] = []
     # Added in 2.3
     similar_incidents: List[dict] = []
+    # Added in 2.4
+    communications: Dict[str, dict] = {}
+    fix_summary: Optional[str] = None
+    follow_up_actions: Optional[str] = None
 
 class SLADashboard(BaseModel):
     total_incidents: int
@@ -416,7 +426,7 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
             priority=priority,
             root_cause=checked["hypotheses"][0]["cause"] if checked["hypotheses"] else "",
             resolution_steps=evidence.steps_text(checked["recommendations"]) or norm(data.get("resolution_steps")),
-            bridge_update=norm(data.get("bridge_update", "N/A")),
+            bridge_update="N/A",
             confidence_score=confidence,
             confidence_band=get_confidence_band(confidence),
             needs_human_review=True,  # the score is the model's own estimate, so a person always checks
@@ -428,6 +438,9 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
             **events,
             **checked
         )
+        if priority == "P1":
+            # Written from the record, because AI bridge updates have named people and actions the ticket didn't
+            incident.bridge_update = reports.templates(incident.model_dump())["technical"]
         incident.status_history = [{"status": "OPEN", "at": incident.created_at.isoformat()}]
         
         doc = incident.model_dump()
@@ -577,6 +590,9 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
         data['root_cause'] = update.root_cause
     if update.resolution_steps:
         data['resolution_steps'] = update.resolution_steps
+    for field in ("fix_summary", "follow_up_actions"):
+        if getattr(update, field) is not None:
+            data[field] = getattr(update, field).strip()
     if update.hypothesis_id and update.hypothesis_status:
         current = await database.incidents.find_one({"id": id, "owner": owner}) if database is not None else in_memory_incidents.get(id)
         if not current or current.get("owner") != owner:
@@ -599,6 +615,40 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
     inc = public(inc)
     await broadcast(owner, {"type": "update", "data": inc})
     return calculate_sla_status(inc)
+
+async def own_incident(id: str, owner: Optional[str]) -> dict:
+    database = get_db()
+    inc = None
+    if owner is not None:
+        inc = await database.incidents.find_one({"id": id, "owner": owner}) if database is not None else in_memory_incidents.get(id)
+    if not inc or inc.get("owner") != owner:
+        raise HTTPException(404, "Not found")
+    return inc
+
+@api_router.post("/incidents/{id}/communications")
+async def draft_communications(id: str, request: Request, owner: Optional[str] = Depends(get_owner)):
+    """Draft updates for engineers, managers and users. A person sends them. Uses plain templates when the AI can't be used."""
+    inc = await own_incident(id, owner)
+    reply = None
+    if groq_client and not limits.check(visitor_address(request)):
+        try:
+            reply = await ask_model([
+                {"role": "system", "content": reports.DRAFT_INSTRUCTIONS},
+                {"role": "user", "content": json.dumps(reports.record(inc), ensure_ascii=False)}
+            ], reports.DRAFT_SCHEMA)
+        except Exception as e:
+            logger.error(f"Drafting failed, using templates: {e}")
+    drafts = reports.choose_drafts(reply, inc)
+    database = get_db()
+    if database is not None:
+        await database.incidents.update_one({"id": id, "owner": owner}, {"$set": {"communications": drafts}})
+    elif id in in_memory_incidents:
+        in_memory_incidents[id]["communications"] = drafts
+    return drafts
+
+@api_router.get("/incidents/{id}/report")
+async def post_incident_report(id: str, owner: Optional[str] = Depends(get_owner)):
+    return reports.post_incident(await own_incident(id, owner))
 
 @api_router.get("/sla-dashboard", response_model=SLADashboard)
 async def get_dashboard(owner: Optional[str] = Depends(get_owner)):

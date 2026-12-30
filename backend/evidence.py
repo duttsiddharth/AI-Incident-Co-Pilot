@@ -30,7 +30,6 @@ REPLY_SCHEMA = _object(
         cause=_text, reasoning=_text, sources=_ids, missing_evidence={"type": "array", "items": _text})},
     recommendations={"type": "array", "items": _object(
         action=_text, sources=_ids, changes_service={"type": "boolean"})},
-    bridge_update=_text,
     confidence_score={"type": "integer"},
 )
 
@@ -48,7 +47,6 @@ sources (only items that support this cause) and missing_evidence (what to check
 These are possibilities. Never say a cause is certain or confirmed.
 - recommendations: the next steps in order. Each has action, sources (the runbook or past incident items it comes from, \
 or an empty list for general advice) and changes_service (true if it restarts, reconfigures, fails over or interrupts anything).
-- bridge_update: for P1, a short update using only the evidence. Otherwise "N/A".
 - confidence_score: 0 to 100.
 
 Use only IDs from the list. If nothing supports a cause, give an empty sources list."""

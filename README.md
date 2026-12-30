@@ -4,6 +4,20 @@ An AI-powered IT incident ticket analysis system using RAG (Retrieval Augmented 
 
 ![AI Incident Co-Pilot](screenshot.png)
 
+
+## How answers are supported
+
+The app numbers each ticket line, alert group, recent change, runbook topic and past incident. The AI can only point at those numbers, and the app removes any that don't exist. The app then sets the evidence level:
+
+| Level | Meaning |
+|---|---|
+| Strong | Three or more kinds of evidence, including alerts |
+| Supported | Two kinds, including something seen in this incident |
+| Limited | One kind only |
+| Unsupported | No source |
+
+The app checks that a source exists, not that the reasoning is right. A person confirms or rejects each cause. See [CHANGELOG.md](CHANGELOG.md) for the API fields and how to undo a release.
+
 ## Features
 
 - **AI-Powered Analysis**: Uses GPT-4o-mini to analyze incident tickets

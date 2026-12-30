@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
 import EvidencePanel, { EvidenceLevel, editedCause, editedSteps, levelLabel, levelNote } from "./components/incident/EvidencePanel";
 import ExtraInputs, { EMPTY_EXTRAS } from "./components/incident/ExtraInputs";
+import { PostIncidentReport, Updates } from "./components/incident/Closeout";
 import PastIncidents, { ImportPastIncidents, ORIGINS } from "./components/incident/PastIncidents";
 import Timeline, { SampleNote, changeTiming, showTime } from "./components/incident/Timeline";
 import "./App.css";
@@ -116,7 +117,7 @@ const StatusBadge = ({ status }) => {
 };
 
 // ── PDF Export ──
-const exportIncidentPDF = (inc) => {
+const startPDF = (title) => {
   const doc = new jsPDF();
   const margin = 20;
   let y = margin;
@@ -124,7 +125,7 @@ const exportIncidentPDF = (inc) => {
 
   doc.setFontSize(18);
   doc.setFont("helvetica", "bold");
-  doc.text("AI Incident Co-Pilot Report", margin, y);
+  doc.text(title, margin, y);
   y += 10;
 
   doc.setDrawColor(0);
@@ -134,6 +135,7 @@ const exportIncidentPDF = (inc) => {
 
   const addSection = (label, value) => {
     if (!value) return;
+    if (y > 260) { doc.addPage(); y = margin; }
     doc.setFontSize(10);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(100);
@@ -150,7 +152,20 @@ const exportIncidentPDF = (inc) => {
     }
     y += 4;
   };
+  return { doc, addSection };
+};
 
+const exportReportPDF = (report, id) => {
+  const { doc, addSection } = startPDF(report.title);
+  if (report.sample_data) addSection("NOTE", "This report uses made-up sample alerts or changes, not data from a real system.");
+  if (report.gaps.length) addSection("STILL MISSING", report.gaps.map((g) => `- ${g}`).join("\n"));
+  report.sections.forEach((s) => addSection(s.heading.toUpperCase(), s.text));
+  doc.save(`post-incident-report-${id.slice(0, 8)}.pdf`);
+  toast.success("Report downloaded");
+};
+
+const exportIncidentPDF = (inc) => {
+  const { doc, addSection } = startPDF("AI Incident Co-Pilot Report");
   if (inc.sample_data) addSection("NOTE", "This report uses made-up sample alerts or changes, not data from a real system.");
   addSection("PRIORITY", `${inc.priority} | SLA Target: ${inc.sla_target_minutes} min | SLA Breached: ${inc.sla_breached ? "YES" : "NO"}`);
   const source = (id) => inc.evidence?.find((e) => e.id === id);
@@ -516,6 +531,8 @@ function App() {
                   <EvidencePanel incident={result} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(result.id, cause, status)} />
                   <PastIncidents items={result.similar_incidents} />
                   <Timeline incident={result} />
+                  <Updates url={`${API}/incidents`} incident={result} onChange={setResult} onCopy={copyToClipboard} />
+                  <PostIncidentReport url={`${API}/incidents`} incident={result} onChange={setResult} onExport={(report) => exportReportPDF(report, result.id)} />
 
                   {result.priority === "P1" && result.bridge_update !== "N/A" && (
                     <div className="bg-black text-white p-4">
@@ -950,6 +967,8 @@ function App() {
                   <SampleNote incident={selectedIncident} />
                   <PastIncidents items={selectedIncident.similar_incidents} />
                   <Timeline incident={selectedIncident} />
+                  <Updates url={`${API}/incidents`} incident={selectedIncident} onChange={setSelectedIncident} onCopy={copyToClipboard} />
+                  <PostIncidentReport url={`${API}/incidents`} incident={selectedIncident} onChange={setSelectedIncident} onExport={(report) => exportReportPDF(report, selectedIncident.id)} />
                   {selectedIncident.key_signals?.length > 0 && (
                     <div>
                       <span className="text-xs font-mono text-gray-400 block mb-1">KEY SIGNALS</span>
