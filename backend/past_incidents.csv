@@ -1,0 +1,11 @@
+id,date,summary,cause,fix
+SAMPLE-01,2026-01-14,"Phones showed Registering and agents could not log in. Call server CPU at 97%","Call detail record export ran too often and used the call server's CPU","Moved the export to a nightly job and restarted the export service"
+SAMPLE-02,2026-01-29,"One-way audio on external calls through the session border controller","Firewall rule update closed part of the RTP port range","Reopened RTP ports 16384 to 32767"
+SAMPLE-03,2026-02-06,"Calls stuck in queue while agents showed Ready","Agent state out of step with the routing server after a failover","Restarted the state service and logged agents out and in"
+SAMPLE-04,2026-02-17,"SIP 408 timeouts on outbound calls from one site","DNS server for the site was unreachable, so the SIP proxy name did not resolve","Pointed the site to the second DNS server and repaired the first"
+SAMPLE-05,2026-03-03,"High CPU on the voice gateway and dropped calls","Transcoding load after a codec change","Restored the earlier codec order"
+SAMPLE-06,2026-03-19,"New phones could not get an IP address","DHCP scope was full","Extended the scope and shortened the lease time"
+SAMPLE-07,2026-04-02,"Browser warning on the agent desktop, logins refused","TLS certificate had expired","Renewed the certificate and added an expiry alert"
+SAMPLE-08,2026-04-21,"Choppy, robotic voice on calls from one floor","Voice traffic had lost its priority setting on a switch","Restored the quality of service setting"
+SAMPLE-09,2026-05-08,"Call recordings missing for one afternoon","Recording storage was full","Cleared old files and added a storage alert"
+SAMPLE-10,2026-05-27,"Database queries slow and agent screens timing out","A missing index after a schema update","Added the index"

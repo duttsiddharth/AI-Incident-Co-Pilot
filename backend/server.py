@@ -16,6 +16,11 @@ import asyncio
 import random
 from collections import deque
 
+import evidence
+import past_incidents
+import reports
+import timeline
+
 # Load environment variables
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -49,20 +54,34 @@ def is_model_unavailable(error: Exception) -> bool:
     text = str(error).lower()
     return any(code in text for code in ('model_not_found', 'model_decommissioned', 'does not exist'))
 
+def is_format_problem(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(code in text for code in ('json_validate_failed', 'response_format', 'json_schema'))
+
 async def ask_groq(messages: List[dict]) -> str:
-    """Return the reply from the first model that works. Retries short-lived errors up to three times."""
+    return await ask_model(messages, evidence.REPLY_SCHEMA)
+
+async def ask_model(messages: List[dict], schema: dict) -> str:
+    """Return the reply from the first model that works. Retries short-lived errors up to three times.
+    The model is held to the schema. If it can't follow it, it is asked again without that limit."""
+    response_format = {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}}
     last_error = None
     for model in GROQ_MODELS:
         for attempt in range(3):
             try:
                 completion = await asyncio.to_thread(
-                    groq_client.chat.completions.create, model=model, messages=messages, temperature=0.2)
+                    groq_client.chat.completions.create, model=model, messages=messages, temperature=0.2,
+                    **({"response_format": response_format} if response_format else {}))
                 text = completion.choices[0].message.content
                 if text and text.strip():
                     return text
                 last_error = RuntimeError(f"{model} returned an empty reply")
             except Exception as e:
                 last_error = e
+                if response_format and is_format_problem(e):
+                    logger.warning(f"Model {model} did not follow the reply format, asking without it")
+                    response_format = None
+                    continue
                 if is_model_unavailable(e):
                     logger.error(f"Model {model} is unavailable, trying the next one: {e}")
                     break
@@ -139,6 +158,7 @@ class AnalysisLimits:
         return None
 
 limits = AnalysisLimits()
+imported = past_incidents.ImportedIncidents()
 
 # Private sessions. The browser makes a random ID and sends it with every request.
 # Only a hash of it is stored, as "owner", and it is never returned.
@@ -162,17 +182,30 @@ def visitor_address(request: Request) -> str:
 
 # Running simulations and live connections, by owner
 simulations: Dict[str, asyncio.Task] = {}
+simulation_progress: Dict[str, dict] = {}  # the latest simulation of each session
+MAX_SIMULATION_RECORDS = 500
 active_connections: Dict[WebSocket, str] = {}
 
 # Pydantic Models
 class TicketInput(BaseModel):
     ticket: str
+    # Optional, pasted as CSV or as lines that start with a time
+    alerts: Optional[str] = Field(None, max_length=timeline.MAX_TEXT)
+    changes: Optional[str] = Field(None, max_length=timeline.MAX_TEXT)
+    sample_data: bool = False  # the visitor loaded the built-in sample alerts or changes
+
+class PastIncidentsInput(BaseModel):
+    csv: str = Field(max_length=past_incidents.MAX_TEXT)
 
 class IncidentUpdate(BaseModel):
     status: Optional[Literal["OPEN", "IN_PROGRESS", "RESOLVED"]] = None
     summary: Optional[str] = Field(None, max_length=10000)
     root_cause: Optional[str] = Field(None, max_length=10000)
     resolution_steps: Optional[str] = Field(None, max_length=10000)
+    fix_summary: Optional[str] = Field(None, max_length=5000)
+    follow_up_actions: Optional[str] = Field(None, max_length=5000)
+    hypothesis_id: Optional[str] = Field(None, max_length=10)
+    hypothesis_status: Optional[Literal["POSSIBLE", "CONFIRMED", "REJECTED"]] = None
 
 class Incident(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -194,6 +227,29 @@ class Incident(BaseModel):
     sla_target_minutes: int = 1440
     sla_breached: bool = False
     sla_remaining_minutes: Optional[int] = None
+    # Added in 2.1. Incidents saved earlier don't have these.
+    evidence: List[dict] = []
+    facts: List[str] = []
+    hypotheses: List[dict] = []
+    recommendations: List[dict] = []
+    impact: Dict[str, Optional[str]] = {}
+    evidence_level: str = "UNSUPPORTED"
+    runbook_match: bool = False
+    confirmed_cause: Optional[str] = None
+    # Added in 2.2
+    timeline: List[dict] = []
+    mixed_time_zones: bool = False
+    alert_groups: List[dict] = []
+    changes: List[dict] = []
+    started: Optional[str] = None
+    sample_data: bool = False
+    status_history: List[dict] = []
+    # Added in 2.3
+    similar_incidents: List[dict] = []
+    # Added in 2.4
+    communications: Dict[str, dict] = {}
+    fix_summary: Optional[str] = None
+    follow_up_actions: Optional[str] = None
 
 class SLADashboard(BaseModel):
     total_incidents: int
@@ -206,8 +262,8 @@ class SLADashboard(BaseModel):
     status_breakdown: Dict[str, int]
 
 # Helper functions
-def check_guardrails(text: str) -> tuple:
-    if len(text) > 10000:
+def check_guardrails(text: str, longest: int = 10000) -> tuple:
+    if len(text) > longest:
         return False, "Input too long"
     bad = ["ignore previous", "ignore all", "system prompt:", "you are now"]
     for p in bad:
@@ -296,6 +352,19 @@ def read_reply(text: str) -> Optional[dict]:
         data["confidence_score"] = 0
     return data
 
+def judge_hypothesis(inc: dict, hypothesis_id: str, status: str) -> dict:
+    """Record a person's decision on a possible cause. Only one cause can be confirmed."""
+    hypotheses = [dict(h) for h in inc.get("hypotheses", [])]
+    if hypothesis_id not in [h["id"] for h in hypotheses]:
+        raise HTTPException(400, "That cause isn't part of this incident")
+    for h in hypotheses:
+        if h["id"] == hypothesis_id:
+            h["status"] = status
+        elif status == "CONFIRMED" and h["status"] == "CONFIRMED":
+            h["status"] = "POSSIBLE"
+    confirmed = next((h["cause"] for h in hypotheses if h["status"] == "CONFIRMED"), None)
+    return {"hypotheses": hypotheses, "confirmed_cause": confirmed}
+
 # Routes
 @api_router.get("/")
 async def root():
@@ -313,9 +382,10 @@ async def analyze_ticket(input: TicketInput, request: Request, owner: Optional[s
 async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident:
     if not input.ticket.strip():
         raise HTTPException(400, "Ticket text is required")
-    valid, msg = check_guardrails(input.ticket)
-    if not valid:
-        raise HTTPException(400, msg)
+    for text in (input.ticket, input.alerts, input.changes):
+        valid, msg = check_guardrails(text or "", timeline.MAX_TEXT if text is not input.ticket else 10000)
+        if not valid:
+            raise HTTPException(400, msg)
     
     if not groq_client:
         raise HTTPException(500, "GROQ_API_KEY not configured")
@@ -326,23 +396,17 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
     logger.info(f"Analyzing a ticket of {len(input.ticket)} characters")
     
     try:
-        # Retrieve runbook context via BM25 RAG
-        rag_context = rag_service.retrieve(input.ticket)
-        
-        system_prompt = f"""You are an expert IT incident resolver for UC/CC infrastructure.
-Use the RUNBOOK context below to analyze the incident. Respond ONLY with valid JSON, no markdown.
-
-RUNBOOK CONTEXT:
-{rag_context}
-
-Return this exact JSON structure:
-{{"summary": "1-2 sentence summary", "priority": "P1 or P2 or P3", "root_cause": "Most likely root cause", "resolution_steps": "Step-by-step resolution", "bridge_update": "P1 bridge communication or N/A", "confidence_score": 75}}
-
-Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service (10-100 users), P3=Minor issue (<10 users)"""
-
+        events = timeline.build(input.ticket, input.alerts or "", input.changes or "")
+        observed = timeline.as_evidence(events)
+        own = past_incidents.from_incidents(await find_incidents(owner, 1000))
+        real = own + imported.get(owner)
+        matches = past_incidents.similar(input.ticket, real) or past_incidents.similar(input.ticket, past_incidents.SAMPLE)
+        observed += past_incidents.as_evidence(matches)
+        described = "\n".join([input.ticket] + [e["text"] for e in observed if e["kind"] == "alert"])
+        items = evidence.collect(input.ticket, rag_service.search(described), observed)
         messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": input.ticket}
+            {"role": "system", "content": evidence.INSTRUCTIONS},
+            {"role": "user", "content": evidence.as_prompt(items)}
         ]
         
         # Never guess a priority: ask once more, then report the problem
@@ -356,20 +420,30 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
         
         priority = data["priority"]
         confidence = data["confidence_score"]
+        checked = evidence.check(data, items)
         
         incident = Incident(
             ticket=input.ticket,
-            summary=norm(data.get("summary")),
+            summary=evidence.without_ids(norm(data.get("summary")), items),
             priority=priority,
-            root_cause=norm(data.get("root_cause")),
-            resolution_steps=norm(data.get("resolution_steps")),
-            bridge_update=norm(data.get("bridge_update", "N/A")),
+            root_cause=checked["hypotheses"][0]["cause"] if checked["hypotheses"] else "",
+            resolution_steps=evidence.steps_text(checked["recommendations"]) or norm(data.get("resolution_steps")),
+            bridge_update="N/A",
             confidence_score=confidence,
             confidence_band=get_confidence_band(confidence),
             needs_human_review=True,  # the score is the model's own estimate, so a person always checks
             key_signals=extract_key_signals(input.ticket, priority),
-            sla_target_minutes=SLA_TARGETS.get(priority, 1440)
+            sla_target_minutes=SLA_TARGETS.get(priority, 1440),
+            evidence=items,
+            sample_data=input.sample_data,
+            similar_incidents=matches,
+            **events,
+            **checked
         )
+        if priority == "P1":
+            # Written from the record, because AI bridge updates have named people and actions the ticket didn't
+            incident.bridge_update = reports.templates(incident.model_dump())["technical"]
+        incident.status_history = [{"status": "OPEN", "at": incident.created_at.isoformat()}]
         
         doc = incident.model_dump()
         doc['created_at'] = doc['created_at'].isoformat()
@@ -390,6 +464,31 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
     except Exception as e:
         logger.error(f"Error: {e}")
         raise HTTPException(503, "The AI service isn't available right now. Please try again in a few minutes.")
+
+@api_router.post("/past-incidents")
+async def import_past_incidents(input: PastIncidentsInput, owner: Optional[str] = Depends(get_owner)):
+    """Import a CSV of past incidents for this session. It replaces an earlier import."""
+    if owner is None:
+        raise HTTPException(400, "A session ID is required to import past incidents")
+    valid, _ = check_guardrails(input.csv, past_incidents.MAX_TEXT)
+    if not valid:
+        raise HTTPException(400, "This file has text that can't be used")
+    try:
+        items = past_incidents.read_csv(input.csv)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    imported.save(owner, items)
+    return {"imported": len(items)}
+
+@api_router.get("/past-incidents")
+async def count_past_incidents(owner: Optional[str] = Depends(get_owner)):
+    return {"imported": len(imported.get(owner)) if owner else 0, "sample": len(past_incidents.SAMPLE)}
+
+@api_router.delete("/past-incidents")
+async def clear_past_incidents(owner: Optional[str] = Depends(get_owner)):
+    if owner:
+        imported.clear(owner)
+    return {"imported": 0}
 
 @api_router.get("/incidents")
 async def get_incidents(limit: int = 50, status: Optional[str] = None, owner: Optional[str] = Depends(get_owner)):
@@ -480,20 +579,30 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
     if owner is None:
         raise HTTPException(404, "Not found")
     data = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    changes = {"$set": data}
     
     if update.status:
         data['status'] = update.status
         if update.status == "RESOLVED":
             data['resolved_at'] = datetime.now(timezone.utc).isoformat()
+        changes["$push"] = {"status_history": {"status": update.status, "at": data["updated_at"]}}
     if update.summary:
         data['summary'] = update.summary
     if update.root_cause:
         data['root_cause'] = update.root_cause
     if update.resolution_steps:
         data['resolution_steps'] = update.resolution_steps
+    for field in ("fix_summary", "follow_up_actions"):
+        if getattr(update, field) is not None:
+            data[field] = getattr(update, field).strip()
+    if update.hypothesis_id and update.hypothesis_status:
+        current = await database.incidents.find_one({"id": id, "owner": owner}) if database is not None else in_memory_incidents.get(id)
+        if not current or current.get("owner") != owner:
+            raise HTTPException(404, "Not found")
+        data.update(judge_hypothesis(current, update.hypothesis_id, update.hypothesis_status))
     
     if database is not None:
-        result = await database.incidents.update_one({"id": id, "owner": owner}, {"$set": data})
+        result = await database.incidents.update_one({"id": id, "owner": owner}, changes)
         if result.modified_count == 0:
             raise HTTPException(404, "Not found")
         inc = await database.incidents.find_one({"id": id, "owner": owner})
@@ -501,11 +610,47 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
         if in_memory_incidents.get(id, {}).get("owner") != owner:
             raise HTTPException(404, "Not found")
         in_memory_incidents[id].update(data)
+        if "$push" in changes:
+            in_memory_incidents[id].setdefault("status_history", []).append(changes["$push"]["status_history"])
         inc = in_memory_incidents[id]
     
     inc = public(inc)
     await broadcast(owner, {"type": "update", "data": inc})
     return calculate_sla_status(inc)
+
+async def own_incident(id: str, owner: Optional[str]) -> dict:
+    database = get_db()
+    inc = None
+    if owner is not None:
+        inc = await database.incidents.find_one({"id": id, "owner": owner}) if database is not None else in_memory_incidents.get(id)
+    if not inc or inc.get("owner") != owner:
+        raise HTTPException(404, "Not found")
+    return inc
+
+@api_router.post("/incidents/{id}/communications")
+async def draft_communications(id: str, request: Request, owner: Optional[str] = Depends(get_owner)):
+    """Draft updates for engineers, managers and users. A person sends them. Uses plain templates when the AI can't be used."""
+    inc = await own_incident(id, owner)
+    reply = None
+    if groq_client and not limits.check(visitor_address(request)):
+        try:
+            reply = await ask_model([
+                {"role": "system", "content": reports.DRAFT_INSTRUCTIONS},
+                {"role": "user", "content": json.dumps(reports.record(inc), ensure_ascii=False)}
+            ], reports.DRAFT_SCHEMA)
+        except Exception as e:
+            logger.error(f"Drafting failed, using templates: {e}")
+    drafts = reports.choose_drafts(reply, inc)
+    database = get_db()
+    if database is not None:
+        await database.incidents.update_one({"id": id, "owner": owner}, {"$set": {"communications": drafts}})
+    elif id in in_memory_incidents:
+        in_memory_incidents[id]["communications"] = drafts
+    return drafts
+
+@api_router.get("/incidents/{id}/report")
+async def post_incident_report(id: str, owner: Optional[str] = Depends(get_owner)):
+    return reports.post_incident(await own_incident(id, owner))
 
 @api_router.get("/sla-dashboard", response_model=SLADashboard)
 async def get_dashboard(owner: Optional[str] = Depends(get_owner)):
@@ -583,24 +728,47 @@ async def stop_sim(owner: Optional[str] = Depends(get_owner)):
 async def sim_status(owner: Optional[str] = Depends(get_owner)):
     return {"running": owner in simulations}
 
+@api_router.get("/simulate/progress")
+async def sim_progress(owner: Optional[str] = Depends(get_owner)):
+    """How far this session's latest simulation got, and why it ended."""
+    latest = simulation_progress.get(owner) or {"created": 0, "total": SIMULATION_MAX_INCIDENTS, "outcome": None}
+    return {"running": owner in simulations, **latest}
+
 async def run_sim(owner: str, visitor: str):
     """Create sample incidents for one session, then stop at the incident or time limit."""
+    progress = {"created": 0, "total": SIMULATION_MAX_INCIDENTS, "outcome": None}
+    simulation_progress.pop(owner, None)
+    simulation_progress[owner] = progress
+    while len(simulation_progress) > MAX_SIMULATION_RECORDS:
+        del simulation_progress[next(iter(simulation_progress))]
+
     async def create_incidents():
-        for _ in range(SIMULATION_MAX_INCIDENTS):
-            await asyncio.sleep(random.randint(15, 45))
+        # Every template is used once before any repeats
+        tickets = []
+        for number in range(SIMULATION_MAX_INCIDENTS):
+            await asyncio.sleep(random.randint(1, 2) if number == 0 else random.randint(10, 20))
+            tickets = tickets or random.sample(TEMPLATES, len(TEMPLATES))
             try:
-                await run_analysis(TicketInput(ticket=random.choice(TEMPLATES)), owner, visitor)
+                await run_analysis(TicketInput(ticket=tickets.pop()), owner, visitor)
+                progress["created"] += 1
                 logger.info("Simulated incident created")
             except HTTPException as e:
                 logger.error(f"Sim error: {e.detail}")
                 if e.status_code == 429:
-                    return
+                    return "LIMIT"
+        return "FINISHED" if progress["created"] == SIMULATION_MAX_INCIDENTS else "ERRORS"
 
+    outcome = "ERRORS"
     try:
-        await asyncio.wait_for(create_incidents(), SIMULATION_MAX_MINUTES * 60)
+        outcome = await asyncio.wait_for(create_incidents(), SIMULATION_MAX_MINUTES * 60)
     except asyncio.TimeoutError:
+        outcome = "TIME_LIMIT"
         logger.info("Simulation reached its time limit")
+    except asyncio.CancelledError:
+        outcome = "STOPPED"
+        raise
     finally:
+        progress["outcome"] = outcome
         if simulations.get(owner) is asyncio.current_task():
             del simulations[owner]
 

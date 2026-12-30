@@ -1,0 +1,273 @@
+[
+ {
+  "ticket": "IMPACT: 12 agents\nAgents get 'invalid credentials' when they sign in to the contact center desktop. Domain password works elsewhere.",
+  "topics": [
+   "Agent Cannot Log In"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Six agents finished their calls but the desktop still shows them as Not Ready and they cannot change state.",
+  "topics": [
+   "Agent Stuck in Wrong State"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Customers choose option 2 for billing but the calls never reach the billing queue. Started after this morning.",
+  "topics": [
+   "Calls Not Routing to Queue"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Callers are waiting 25 minutes in the support queue. All agents are busy. Normal wait is 3 minutes.",
+  "topics": [
+   "Long Queue Times"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "When a call arrives the CRM no longer opens the caller's record on the agent screen.",
+  "topics": [
+   "Screen Pop Not Working"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Agents can answer but the transfer and hold buttons do nothing. 20 users affected.",
+  "topics": [
+   "Call Control Failures"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Compliance found no recordings for yesterday afternoon on the sales line.",
+  "topics": [
+   "Calls Not Being Recorded"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "The whole Pune office is offline. Nothing is reachable, no internet, no phones, no servers. 300 staff.",
+  "topics": [
+   "Total Network Outage"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Branch users lose the network for a few seconds several times an hour, then it comes back.",
+  "topics": [
+   "Intermittent Connectivity"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "People talk over each other on calls because the voice arrives about a second late.",
+  "topics": [
+   "Audio Latency/Delay"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Voices sound robotic and choppy on calls from the second floor.",
+  "topics": [
+   "Jitter Issues"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Words go missing in the middle of sentences on most calls. Network monitor shows 6% packet loss.",
+  "topics": [
+   "Packet Loss"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Servers respond to ping by IP address but not by hostname. nslookup times out.",
+  "topics": [
+   "DNS Resolution Failures"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "New laptops cannot get an IP address on the guest network. DHCP scope shows 0 free.",
+  "topics": [
+   "IP Address Exhaustion"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "After last night's firewall rule update the booking application cannot reach its server on port 8443, though ping works.",
+  "topics": [
+   "Legitimate Traffic Blocked"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "The application server is at 98% CPU and pages take 20 seconds to load.",
+  "topics": [
+   "High CPU Utilization"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "The reporting server was killed with an out of memory error twice today.",
+  "topics": [
+   "Memory Exhaustion"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Log drive is 100% full and the application cannot write files.",
+  "topics": [
+   "Disk Space Issues"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "The licensing service stays stopped after patching. The start command returns an error.",
+  "topics": [
+   "Service Won't Start"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "The integration service restarts every ten minutes and the watchdog keeps sending alerts.",
+  "topics": [
+   "Service Crashes Repeatedly"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "The web application reports 'connection refused' when it talks to the SQL database.",
+  "topics": [
+   "Database Connection Failures"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Database queries that took 1 second now take 40 seconds.",
+  "topics": [
+   "Database Performance Degradation"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Browsers warn that the portal's security certificate is not valid since midnight.",
+  "topics": [
+   "Certificate Expiry"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Outbound calls fail at once. The trace shows SIP 503 from the carrier trunk.",
+  "topics": [
+   "SIP 503 - Service Unavailable"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "Every call to the reception number returns SIP 486 although nobody is on the phone.",
+  "topics": [
+   "SIP 486 - Busy Here"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Our staff can hear the customer but the customer hears nothing on external calls.",
+  "topics": [
+   "One-Way Audio Issues"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "40 desk phones are showing Unregistered and cannot make calls.",
+  "topics": [
+   "Registration Failures",
+   "Phone Not Registering"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Callers hear their own voice repeated back when they ring the front desk.",
+  "topics": [
+   "Echo on Calls"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "There is a loud buzzing and hissing on the line in the warehouse.",
+  "topics": [
+   "Static/Noise on Line"
+  ],
+  "set": "tune"
+ },
+ {
+  "ticket": "Three phones in the lobby keep rebooting every two minutes.",
+  "topics": [
+   "Phone Reboot Loop"
+  ],
+  "set": "check"
+ },
+ {
+  "ticket": "The finance system exports the wrong payroll totals for 4 people.",
+  "topics": [],
+  "set": "tune"
+ },
+ {
+  "ticket": "The car park barrier stays shut when staff show their badge.",
+  "topics": [],
+  "set": "check"
+ },
+ {
+  "ticket": "The colour printer on floor 3 prints blank pages.",
+  "topics": [],
+  "set": "tune"
+ },
+ {
+  "ticket": "A user wants a second monitor for the new starter on Monday.",
+  "topics": [],
+  "set": "check"
+ },
+ {
+  "ticket": "Outlook shows meeting invitations one hour late for people in London.",
+  "topics": [],
+  "set": "tune"
+ },
+ {
+  "ticket": "The website shows last year's prices on the product page. 500 customers have complained.",
+  "topics": [],
+  "set": "check"
+ },
+ {
+  "ticket": "SAP purchase orders are stuck in approval for the whole procurement team.",
+  "topics": [],
+  "set": "tune"
+ },
+ {
+  "ticket": "The air conditioning in the server room has failed and it is 34 degrees.",
+  "topics": [],
+  "set": "check"
+ },
+ {
+  "ticket": "A laptop was left on a train and may hold customer files.",
+  "topics": [],
+  "set": "tune"
+ },
+ {
+  "ticket": "The mobile app logs people out each time they open the camera.",
+  "topics": [],
+  "set": "check"
+ },
+ {
+  "ticket": "Warehouse scanners read barcodes but stock counts do not change.",
+  "topics": [],
+  "set": "tune"
+ },
+ {
+  "ticket": "Backup tapes from last week cannot be found in the safe.",
+  "topics": [],
+  "set": "check"
+ }
+]

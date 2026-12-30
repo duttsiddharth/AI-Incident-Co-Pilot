@@ -29,6 +29,7 @@ def app(request, monkeypatch):
     monkeypatch.setattr(server, "in_memory_incidents", {})
     monkeypatch.setattr(server, "limits", server.AnalysisLimits())
     monkeypatch.setattr(server, "simulations", {})
+    monkeypatch.setattr(server, "simulation_progress", {})
     monkeypatch.setattr(server, "active_connections", {})
     monkeypatch.setattr(server, "groq_client", object())
     replies(monkeypatch, json.dumps(REPLY))
@@ -219,6 +220,39 @@ def test_a_simulation_can_be_stopped_and_is_time_limited(app, monkeypatch):
         assert app.simulations == {}
         monkeypatch.setattr(app, "MAX_SIMULATIONS", 0)
         assert (await client.post("/api/simulate/start", headers=BOB)).status_code == 429
+    run(steps)
+
+
+def test_a_simulation_reports_its_progress_and_why_it_ended(app, monkeypatch):
+    monkeypatch.setattr(app, "SIMULATION_MAX_INCIDENTS", 5)
+    monkeypatch.setattr(app.random, "randint", lambda low, high: 0.01)
+
+    async def progress(client, who):
+        return (await client.get("/api/simulate/progress", headers=who)).json()
+
+    async def steps(client):
+        assert await progress(client, ALICE) == {"running": False, "created": 0, "total": 5, "outcome": None}
+        await client.post("/api/simulate/start", headers=ALICE)
+        assert (await progress(client, ALICE))["running"] is True
+        await asyncio.sleep(0.6)
+        assert await progress(client, ALICE) == {"running": False, "created": 5, "total": 5, "outcome": "FINISHED"}
+        assert (await progress(client, BOB))["created"] == 0
+        # Each sample ticket is used once before any repeats
+        tickets = {i["ticket"] for i in (await client.get("/api/incidents", headers=ALICE)).json()}
+        assert tickets == set(app.TEMPLATES)
+
+        await client.post("/api/simulate/start", headers=ALICE)
+        await asyncio.sleep(0)
+        await client.post("/api/simulate/stop", headers=ALICE)
+        await asyncio.sleep(0.05)
+        assert (await progress(client, ALICE))["outcome"] == "STOPPED"
+
+        async def refuse(*args):
+            raise app.HTTPException(429, "limit")
+        monkeypatch.setattr(app, "run_analysis", refuse)
+        await client.post("/api/simulate/start", headers=ALICE)
+        await asyncio.sleep(0.2)
+        assert await progress(client, ALICE) == {"running": False, "created": 0, "total": 5, "outcome": "LIMIT"}
     run(steps)
 
 
