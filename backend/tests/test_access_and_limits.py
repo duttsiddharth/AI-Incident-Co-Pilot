@@ -220,3 +220,10 @@ def test_a_simulation_can_be_stopped_and_is_time_limited(app, monkeypatch):
         monkeypatch.setattr(app, "MAX_SIMULATIONS", 0)
         assert (await client.post("/api/simulate/start", headers=BOB)).status_code == 429
     run(steps)
+
+
+def test_only_named_websites_can_call_the_api():
+    default = server.DEFAULT_CORS_ORIGINS.split(",")
+    for setting in (None, "", "*", " * , "):
+        assert server.cors_origins(setting) == default
+    assert server.cors_origins("https://a.example/, https://b.example") == ["https://a.example", "https://b.example"]

@@ -684,7 +684,13 @@ async def ws_endpoint(ws: WebSocket):
 
 app.include_router(api_router)
 DEFAULT_CORS_ORIGINS = "https://ai-incident-co-pilot-1.onrender.com,http://localhost:3000"
-CORS_ORIGINS = [o.strip() for o in (os.environ.get("CORS_ORIGINS") or DEFAULT_CORS_ORIGINS).split(",") if o.strip()]
+
+def cors_origins(setting: Optional[str]) -> List[str]:
+    """Read a comma-separated list. "*" would let any website call the API, so it is ignored."""
+    origins = [o.strip().rstrip("/") for o in (setting or "").split(",")]
+    return [o for o in origins if o and o != "*"] or DEFAULT_CORS_ORIGINS.split(",")
+
+CORS_ORIGINS = cors_origins(os.environ.get("CORS_ORIGINS"))
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
 @app.on_event("startup")
