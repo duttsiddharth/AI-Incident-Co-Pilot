@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
+import EvidencePanel, { EvidenceLevel, editedCause, editedSteps, levelLabel, levelNote } from "./components/incident/EvidencePanel";
 import "./App.css";
 import axios from "axios";
 import { 
@@ -111,11 +112,6 @@ const StatusBadge = ({ status }) => {
   return <span data-testid={`status-badge-${status}`} className={`px-2 py-0.5 text-xs font-bold ${classes[status]}`}>{status}</span>;
 };
 
-const ConfidenceBand = ({ band, score }) => {
-  const classes = { HIGH: "bg-green-100 text-green-700", MEDIUM: "bg-amber-100 text-amber-700", LOW: "bg-red-100 text-red-700" };
-  return <span className={`px-2 py-0.5 text-xs font-bold ${classes[band]}`}>{score}% ({band})</span>;
-};
-
 // ── PDF Export ──
 const exportIncidentPDF = (inc) => {
   const doc = new jsPDF();
@@ -153,12 +149,28 @@ const exportIncidentPDF = (inc) => {
   };
 
   addSection("PRIORITY", `${inc.priority} | SLA Target: ${inc.sla_target_minutes} min | SLA Breached: ${inc.sla_breached ? "YES" : "NO"}`);
-  addSection("CONFIDENCE", `${inc.confidence_score}% (${inc.confidence_band})${inc.needs_human_review ? " - NEEDS HUMAN REVIEW" : ""}`);
+  const source = (id) => inc.evidence?.find((e) => e.id === id);
+  const sources = (ids) => ids?.length ? ids.map((id) => source(id)?.kind === "ticket" ? `Ticket item ${id.slice(1)}` : source(id)?.source).join("; ") : "none found";
+  addSection("EVIDENCE", `${levelLabel(inc.evidence_level)}${inc.needs_human_review ? " - NEEDS HUMAN REVIEW" : ""}`);
   addSection("SUMMARY", inc.summary);
-  addSection("ROOT CAUSE", inc.root_cause);
-  addSection("RESOLUTION STEPS", inc.resolution_steps);
+  if (inc.impact && Object.keys(inc.impact).length) {
+    addSection("IMPACT", [["Users", "users"], ["Service", "service"], ["Business effect", "business"]]
+      .map(([label, key]) => `${label}: ${source(inc.impact[key])?.text || "Not stated"}`).join("\n"));
+  }
+  if (inc.facts?.length) addSection("FACTS", inc.facts.map((id) => `- ${source(id)?.text}`).join("\n"));
+  addSection("ROOT CAUSE, EDITED BY A PERSON", editedCause(inc));
+  if (inc.hypotheses?.length) {
+    addSection("CONFIRMED CAUSE", inc.confirmed_cause || "Not confirmed by a person yet");
+    addSection("POSSIBLE CAUSES", inc.hypotheses.map((h, i) =>
+      `${i + 1}. ${h.cause} (${levelLabel(h.evidence_level)}${h.status === "POSSIBLE" ? "" : `, ${h.status.toLowerCase()} by a person`})\nSources: ${sources(h.sources)}`).join("\n"));
+  } else {
+    addSection("ROOT CAUSE", inc.root_cause);
+  }
+  addSection("RESOLUTION STEPS", inc.recommendations?.length && !editedSteps(inc)
+    ? inc.recommendations.map((r, i) => `${i + 1}. ${r.action}${r.changes_service ? " [changes a service, get approval first]" : ""}\nSources: ${r.sources.length ? sources(r.sources) : "general advice"}`).join("\n")
+    : inc.resolution_steps);
   if (inc.bridge_update && inc.bridge_update !== "N/A") addSection("BRIDGE UPDATE", inc.bridge_update);
-  if (inc.key_signals?.length) addSection("KEY SIGNALS", inc.key_signals.join(", "));
+  if (inc.key_signals?.length) addSection("KEY SIGNALS", inc.key_signals.join(", ").replaceAll("→", "-"));
   addSection("CREATED", inc.created_at);
   addSection("TICKET", inc.ticket);
 
@@ -331,6 +343,17 @@ function App() {
     }
   };
 
+  // A person's decision on a possible cause
+  const judgeCause = async (id, hypothesis_id, hypothesis_status) => {
+    try {
+      const { data } = await axios.patch(`${API}/incidents/${id}`, { hypothesis_id, hypothesis_status });
+      setResult((r) => (r?.id === id ? data : r));
+      setSelectedIncident((i) => (i?.id === id ? data : i));
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Update failed");
+    }
+  };
+
   const saveIncidentEdit = async () => {
     try {
       await axios.patch(`${API}/incidents/${selectedIncident.id}`, editData);
@@ -361,7 +384,7 @@ function App() {
       {/* Header */}
       <header className="border-b border-black/10 bg-white sticky top-0 z-50">
         <div className="max-w-[1800px] mx-auto px-4 py-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-black flex items-center justify-center">
                 <Cpu className="text-white" size={24} weight="bold" />
@@ -372,13 +395,13 @@ function App() {
               </div>
             </div>
             
-            <div className="flex gap-1" data-testid="nav-tabs">
+            <div className="order-last xl:order-none w-full xl:w-auto flex flex-wrap gap-1" data-testid="nav-tabs">
               {tabs.map(t => (
                 <button
                   key={t.id}
                   data-testid={`tab-${t.id}`}
                   onClick={() => setActiveTab(t.id)}
-                  className={`px-4 py-2 text-sm font-bold transition-all ${activeTab === t.id ? "bg-black text-white" : "bg-gray-100 hover:bg-gray-200"}`}
+                  className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold transition-all ${activeTab === t.id ? "bg-black text-white" : "bg-gray-100 hover:bg-gray-200"}`}
                 >
                   {t.label}
                 </button>
@@ -447,15 +470,16 @@ function App() {
                 </div>
               ) : result ? (
                 <>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="bg-white border border-black/10 p-4">
                       <span className="text-xs font-mono text-gray-400 block mb-2">PRIORITY</span>
                       <PriorityBadge priority={result.priority} />
                       <p className="text-xs mt-2 text-gray-500">SLA: {result.sla_target_minutes} min</p>
                     </div>
                     <div className="bg-white border border-black/10 p-4">
-                      <span className="text-xs font-mono text-gray-400 block mb-2">CONFIDENCE</span>
-                      <ConfidenceBand band={result.confidence_band} score={result.confidence_score} />
+                      <span className="text-xs font-mono text-gray-400 block mb-2">EVIDENCE FOR THE LIKELIEST CAUSE</span>
+                      <EvidenceLevel level={result.evidence_level} />
+                      <p className="text-xs mt-2 text-gray-500">{levelNote(result.evidence_level)}</p>
                       {result.needs_human_review && <p className="text-xs mt-2 text-amber-600 font-bold">NEEDS HUMAN REVIEW</p>}
                     </div>
                   </div>
@@ -476,21 +500,7 @@ function App() {
                     <p>{result.summary}</p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-white border border-black/10 p-4">
-                      <span className="text-xs font-mono text-gray-400 block mb-2">ROOT CAUSE</span>
-                      <p className="text-sm">{result.root_cause}</p>
-                    </div>
-                    <div className="bg-white border border-black/10 p-4">
-                      <div className="flex justify-between items-start mb-2">
-                        <span className="text-xs font-mono text-gray-400">RESOLUTION STEPS</span>
-                        <button onClick={() => copyToClipboard(result.resolution_steps)} className="text-xs text-blue-600 hover:underline flex items-center gap-1">
-                          <Copy size={12} /> Copy
-                        </button>
-                      </div>
-                      <p className="text-sm whitespace-pre-wrap">{result.resolution_steps}</p>
-                    </div>
-                  </div>
+                  <EvidencePanel incident={result} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(result.id, cause, status)} />
 
                   {result.priority === "P1" && result.bridge_update !== "N/A" && (
                     <div className="bg-black text-white p-4">
@@ -731,7 +741,7 @@ function App() {
                           <td className="p-3"><PriorityBadge priority={inc.priority} /></td>
                           <td className="p-3"><StatusBadge status={inc.status} /></td>
                           <td className="p-3">
-                            {inc.confidence_band && <ConfidenceBand band={inc.confidence_band} score={inc.confidence_score} />}
+                            {inc.evidence_level && <EvidenceLevel level={inc.evidence_level} />}
                           </td>
                           <td className={`p-3 font-mono text-xs ${getSLAColor(inc.sla_remaining_minutes, inc.sla_breached)}`}>
                             {inc.sla_breached ? "BREACHED" : formatTime(inc.sla_remaining_minutes)}
@@ -886,7 +896,7 @@ function App() {
               <div className="flex gap-2 flex-wrap">
                 <PriorityBadge priority={selectedIncident.priority} />
                 <StatusBadge status={selectedIncident.status} />
-                {selectedIncident.confidence_band && <ConfidenceBand band={selectedIncident.confidence_band} score={selectedIncident.confidence_score} />}
+                {selectedIncident.evidence_level && <EvidenceLevel level={selectedIncident.evidence_level} />}
               </div>
               
               {editMode ? (
@@ -914,8 +924,14 @@ function App() {
               ) : (
                 <>
                   <div><span className="text-xs font-mono text-gray-400 block mb-1">SUMMARY</span><p>{selectedIncident.summary}</p></div>
-                  <div><span className="text-xs font-mono text-gray-400 block mb-1">ROOT CAUSE</span><p>{selectedIncident.root_cause}</p></div>
-                  <div><span className="text-xs font-mono text-gray-400 block mb-1">RESOLUTION STEPS</span><p className="whitespace-pre-wrap">{selectedIncident.resolution_steps}</p></div>
+                  {selectedIncident.hypotheses?.length > 0 ? (
+                    <EvidencePanel incident={selectedIncident} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(selectedIncident.id, cause, status)} />
+                  ) : (
+                    <>
+                      <div><span className="text-xs font-mono text-gray-400 block mb-1">ROOT CAUSE</span><p>{selectedIncident.root_cause}</p></div>
+                      <div><span className="text-xs font-mono text-gray-400 block mb-1">RESOLUTION STEPS</span><p className="whitespace-pre-wrap">{selectedIncident.resolution_steps}</p></div>
+                    </>
+                  )}
                   {selectedIncident.key_signals?.length > 0 && (
                     <div>
                       <span className="text-xs font-mono text-gray-400 block mb-1">KEY SIGNALS</span>
@@ -941,7 +957,7 @@ function App() {
 
       {/* Footer */}
       <footer className="border-t border-black/10 mt-12 py-4">
-        <div className="max-w-[1800px] mx-auto px-4 flex justify-between text-xs font-mono text-gray-400">
+        <div className="max-w-[1800px] mx-auto px-4 flex flex-wrap gap-2 justify-between text-xs font-mono text-gray-500">
           <span>PROTOTYPE. DO NOT ENTER PERSONAL OR CONFIDENTIAL DATA</span>
           <span>LLM ON GROQ + RAG + SLA TRACKING</span>
         </div>

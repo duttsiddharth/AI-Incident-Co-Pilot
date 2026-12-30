@@ -16,6 +16,8 @@ import asyncio
 import random
 from collections import deque
 
+import evidence
+
 # Load environment variables
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -49,20 +51,31 @@ def is_model_unavailable(error: Exception) -> bool:
     text = str(error).lower()
     return any(code in text for code in ('model_not_found', 'model_decommissioned', 'does not exist'))
 
-async def ask_groq(messages: List[dict]) -> str:
-    """Return the reply from the first model that works. Retries short-lived errors up to three times."""
+def is_format_problem(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(code in text for code in ('json_validate_failed', 'response_format', 'json_schema'))
+
+async def ask_groq(messages: List[dict], schema: dict = evidence.REPLY_SCHEMA) -> str:
+    """Return the reply from the first model that works. Retries short-lived errors up to three times.
+    The model is held to the schema. If it can't follow it, it is asked again without that limit."""
+    response_format = {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}}
     last_error = None
     for model in GROQ_MODELS:
         for attempt in range(3):
             try:
                 completion = await asyncio.to_thread(
-                    groq_client.chat.completions.create, model=model, messages=messages, temperature=0.2)
+                    groq_client.chat.completions.create, model=model, messages=messages, temperature=0.2,
+                    **({"response_format": response_format} if response_format else {}))
                 text = completion.choices[0].message.content
                 if text and text.strip():
                     return text
                 last_error = RuntimeError(f"{model} returned an empty reply")
             except Exception as e:
                 last_error = e
+                if response_format and is_format_problem(e):
+                    logger.warning(f"Model {model} did not follow the reply format, asking without it")
+                    response_format = None
+                    continue
                 if is_model_unavailable(e):
                     logger.error(f"Model {model} is unavailable, trying the next one: {e}")
                     break
@@ -173,6 +186,8 @@ class IncidentUpdate(BaseModel):
     summary: Optional[str] = Field(None, max_length=10000)
     root_cause: Optional[str] = Field(None, max_length=10000)
     resolution_steps: Optional[str] = Field(None, max_length=10000)
+    hypothesis_id: Optional[str] = Field(None, max_length=10)
+    hypothesis_status: Optional[Literal["POSSIBLE", "CONFIRMED", "REJECTED"]] = None
 
 class Incident(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -194,6 +209,15 @@ class Incident(BaseModel):
     sla_target_minutes: int = 1440
     sla_breached: bool = False
     sla_remaining_minutes: Optional[int] = None
+    # Added in 2.1. Incidents saved earlier don't have these.
+    evidence: List[dict] = []
+    facts: List[str] = []
+    hypotheses: List[dict] = []
+    recommendations: List[dict] = []
+    impact: Dict[str, Optional[str]] = {}
+    evidence_level: str = "UNSUPPORTED"
+    runbook_match: bool = False
+    confirmed_cause: Optional[str] = None
 
 class SLADashboard(BaseModel):
     total_incidents: int
@@ -296,6 +320,19 @@ def read_reply(text: str) -> Optional[dict]:
         data["confidence_score"] = 0
     return data
 
+def judge_hypothesis(inc: dict, hypothesis_id: str, status: str) -> dict:
+    """Record a person's decision on a possible cause. Only one cause can be confirmed."""
+    hypotheses = [dict(h) for h in inc.get("hypotheses", [])]
+    if hypothesis_id not in [h["id"] for h in hypotheses]:
+        raise HTTPException(400, "That cause isn't part of this incident")
+    for h in hypotheses:
+        if h["id"] == hypothesis_id:
+            h["status"] = status
+        elif status == "CONFIRMED" and h["status"] == "CONFIRMED":
+            h["status"] = "POSSIBLE"
+    confirmed = next((h["cause"] for h in hypotheses if h["status"] == "CONFIRMED"), None)
+    return {"hypotheses": hypotheses, "confirmed_cause": confirmed}
+
 # Routes
 @api_router.get("/")
 async def root():
@@ -326,23 +363,10 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
     logger.info(f"Analyzing a ticket of {len(input.ticket)} characters")
     
     try:
-        # Retrieve runbook context via BM25 RAG
-        rag_context = rag_service.retrieve(input.ticket)
-        
-        system_prompt = f"""You are an expert IT incident resolver for UC/CC infrastructure.
-Use the RUNBOOK context below to analyze the incident. Respond ONLY with valid JSON, no markdown.
-
-RUNBOOK CONTEXT:
-{rag_context}
-
-Return this exact JSON structure:
-{{"summary": "1-2 sentence summary", "priority": "P1 or P2 or P3", "root_cause": "Most likely root cause", "resolution_steps": "Step-by-step resolution", "bridge_update": "P1 bridge communication or N/A", "confidence_score": 75}}
-
-Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service (10-100 users), P3=Minor issue (<10 users)"""
-
+        items = evidence.collect(input.ticket, rag_service.search(input.ticket))
         messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": input.ticket}
+            {"role": "system", "content": evidence.INSTRUCTIONS},
+            {"role": "user", "content": evidence.as_prompt(items)}
         ]
         
         # Never guess a priority: ask once more, then report the problem
@@ -356,19 +380,22 @@ Priority rules: P1=Critical outage (100+ users/total down), P2=Degraded service 
         
         priority = data["priority"]
         confidence = data["confidence_score"]
+        checked = evidence.check(data, items)
         
         incident = Incident(
             ticket=input.ticket,
             summary=norm(data.get("summary")),
             priority=priority,
-            root_cause=norm(data.get("root_cause")),
-            resolution_steps=norm(data.get("resolution_steps")),
+            root_cause=checked["hypotheses"][0]["cause"] if checked["hypotheses"] else "",
+            resolution_steps=evidence.steps_text(checked["recommendations"]) or norm(data.get("resolution_steps")),
             bridge_update=norm(data.get("bridge_update", "N/A")),
             confidence_score=confidence,
             confidence_band=get_confidence_band(confidence),
             needs_human_review=True,  # the score is the model's own estimate, so a person always checks
             key_signals=extract_key_signals(input.ticket, priority),
-            sla_target_minutes=SLA_TARGETS.get(priority, 1440)
+            sla_target_minutes=SLA_TARGETS.get(priority, 1440),
+            evidence=items,
+            **checked
         )
         
         doc = incident.model_dump()
@@ -491,6 +518,11 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
         data['root_cause'] = update.root_cause
     if update.resolution_steps:
         data['resolution_steps'] = update.resolution_steps
+    if update.hypothesis_id and update.hypothesis_status:
+        current = await database.incidents.find_one({"id": id, "owner": owner}) if database is not None else in_memory_incidents.get(id)
+        if not current or current.get("owner") != owner:
+            raise HTTPException(404, "Not found")
+        data.update(judge_hypothesis(current, update.hypothesis_id, update.hypothesis_status))
     
     if database is not None:
         result = await database.incidents.update_one({"id": id, "owner": owner}, {"$set": data})
