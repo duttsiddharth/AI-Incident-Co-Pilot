@@ -182,6 +182,8 @@ def visitor_address(request: Request) -> str:
 
 # Running simulations and live connections, by owner
 simulations: Dict[str, asyncio.Task] = {}
+simulation_progress: Dict[str, dict] = {}  # the latest simulation of each session
+MAX_SIMULATION_RECORDS = 500
 active_connections: Dict[WebSocket, str] = {}
 
 # Pydantic Models
@@ -422,7 +424,7 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
         
         incident = Incident(
             ticket=input.ticket,
-            summary=norm(data.get("summary")),
+            summary=evidence.without_ids(norm(data.get("summary")), items),
             priority=priority,
             root_cause=checked["hypotheses"][0]["cause"] if checked["hypotheses"] else "",
             resolution_steps=evidence.steps_text(checked["recommendations"]) or norm(data.get("resolution_steps")),
@@ -726,24 +728,47 @@ async def stop_sim(owner: Optional[str] = Depends(get_owner)):
 async def sim_status(owner: Optional[str] = Depends(get_owner)):
     return {"running": owner in simulations}
 
+@api_router.get("/simulate/progress")
+async def sim_progress(owner: Optional[str] = Depends(get_owner)):
+    """How far this session's latest simulation got, and why it ended."""
+    latest = simulation_progress.get(owner) or {"created": 0, "total": SIMULATION_MAX_INCIDENTS, "outcome": None}
+    return {"running": owner in simulations, **latest}
+
 async def run_sim(owner: str, visitor: str):
     """Create sample incidents for one session, then stop at the incident or time limit."""
+    progress = {"created": 0, "total": SIMULATION_MAX_INCIDENTS, "outcome": None}
+    simulation_progress.pop(owner, None)
+    simulation_progress[owner] = progress
+    while len(simulation_progress) > MAX_SIMULATION_RECORDS:
+        del simulation_progress[next(iter(simulation_progress))]
+
     async def create_incidents():
-        for _ in range(SIMULATION_MAX_INCIDENTS):
-            await asyncio.sleep(random.randint(15, 45))
+        # Every template is used once before any repeats
+        tickets = []
+        for number in range(SIMULATION_MAX_INCIDENTS):
+            await asyncio.sleep(random.randint(1, 2) if number == 0 else random.randint(10, 20))
+            tickets = tickets or random.sample(TEMPLATES, len(TEMPLATES))
             try:
-                await run_analysis(TicketInput(ticket=random.choice(TEMPLATES)), owner, visitor)
+                await run_analysis(TicketInput(ticket=tickets.pop()), owner, visitor)
+                progress["created"] += 1
                 logger.info("Simulated incident created")
             except HTTPException as e:
                 logger.error(f"Sim error: {e.detail}")
                 if e.status_code == 429:
-                    return
+                    return "LIMIT"
+        return "FINISHED" if progress["created"] == SIMULATION_MAX_INCIDENTS else "ERRORS"
 
+    outcome = "ERRORS"
     try:
-        await asyncio.wait_for(create_incidents(), SIMULATION_MAX_MINUTES * 60)
+        outcome = await asyncio.wait_for(create_incidents(), SIMULATION_MAX_MINUTES * 60)
     except asyncio.TimeoutError:
+        outcome = "TIME_LIMIT"
         logger.info("Simulation reached its time limit")
+    except asyncio.CancelledError:
+        outcome = "STOPPED"
+        raise
     finally:
+        progress["outcome"] = outcome
         if simulations.get(owner) is asyncio.current_task():
             del simulations[owner]
 

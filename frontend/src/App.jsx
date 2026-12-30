@@ -1,42 +1,19 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
-import EvidencePanel, { EvidenceLevel, editedCause, editedSteps, levelLabel, levelNote } from "./components/incident/EvidencePanel";
+import { Card, Empty, Loading, PriorityBadge, StatusBadge } from "./components/kit";
+import { EvidenceLevel, editedCause, editedSteps, levelLabel } from "./components/incident/EvidencePanel";
+import IncidentView from "./components/incident/IncidentView";
 import ExtraInputs, { EMPTY_EXTRAS } from "./components/incident/ExtraInputs";
-import { PostIncidentReport, Updates } from "./components/incident/Closeout";
 import { buildReportPDF } from "./components/incident/reportPdf";
-import PastIncidents, { ImportPastIncidents, ORIGINS } from "./components/incident/PastIncidents";
-import Timeline, { SampleNote, changeTiming, showTime } from "./components/incident/Timeline";
-import "./App.css";
+import { ImportPastIncidents, ORIGINS } from "./components/incident/PastIncidents";
+import { changeTiming, showTime } from "./components/incident/Timeline";
 import axios from "axios";
-import { 
-  Warning, 
-  Copy, 
-  Lightning, 
-  Cpu,
-  Clipboard,
-  ArrowRight,
-  User,
-  ChartPie,
-  Clock,
-  Play,
-  Stop,
-  ArrowClockwise,
-  X,
-  Timer,
-  TrendUp,
-  FilePdf,
-  MagnifyingGlass,
-  Funnel,
-  CaretLeft,
-  CaretRight,
-  ClockCounterClockwise,
-  ChartLine
+import {
+  ArrowClockwise, CaretLeft, CaretRight, ChartBar, ChartLine, CheckCircle, ClipboardText, Clock, ClockCounterClockwise,
+  FilePdf, MagnifyingGlass, Play, Pulse, ShieldCheck, SquaresFour, Stop, Timer, TrendUp, WarningCircle, X,
 } from "@phosphor-icons/react";
 import { Toaster, toast } from "sonner";
-import { 
-  PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, 
-  ResponsiveContainer, Legend, LineChart, Line, AreaChart, Area, CartesianGrid 
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { jsPDF } from "jspdf";
 
 const BACKEND_URL = import.meta.env.VITE_API_URL || "";
@@ -94,28 +71,17 @@ USER REPORTS: "Customer keeps saying hello but I can't hear them"`
   }
 ];
 
-const PRIORITY_COLORS = { P1: "#E63946", P2: "#F59E0B", P3: "#2563EB" };
-const STATUS_COLORS = { OPEN: "#E63946", IN_PROGRESS: "#F59E0B", RESOLVED: "#10B981" };
+const PRIORITY_COLORS = { P1: "#B91C1C", P2: "#D97706", P3: "#2563EB" };
+const STATUS_COLORS = { OPEN: "#B91C1C", IN_PROGRESS: "#D97706", RESOLVED: "#15803D" };
+const BRAND = "#2348E8";
 
-// ── Shared badge components ──
-const PriorityBadge = ({ priority }) => {
-  const classes = {
-    P1: "bg-red-100 text-red-700 border-red-200",
-    P2: "bg-amber-100 text-amber-700 border-amber-200",
-    P3: "bg-blue-100 text-blue-700 border-blue-200"
-  };
-  const icons = { P1: <Lightning weight="fill" size={12} />, P2: <Warning weight="fill" size={12} />, P3: <Cpu size={12} /> };
-  return (
-    <span data-testid={`priority-badge-${priority}`} className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs font-bold border ${classes[priority]}`}>
-      {icons[priority]} {priority}
-    </span>
-  );
-};
-
-const StatusBadge = ({ status }) => {
-  const classes = { OPEN: "bg-red-100 text-red-700", IN_PROGRESS: "bg-amber-100 text-amber-700", RESOLVED: "bg-green-100 text-green-700" };
-  return <span data-testid={`status-badge-${status}`} className={`px-2 py-0.5 text-xs font-bold ${classes[status]}`}>{status}</span>;
-};
+const TABS = [
+  { id: "analyze", label: "Analyze", icon: ClipboardText, about: "Turn a ticket into possible causes, steps and updates, each with its source." },
+  { id: "dashboard", label: "Dashboard", icon: SquaresFour, about: "Open incidents, their priority and the time left on each SLA." },
+  { id: "history", label: "History", icon: ClockCounterClockwise, about: "Find an earlier incident by words, priority, status or date." },
+  { id: "trends", label: "Trends", icon: ChartLine, about: "How many incidents, how long they take to resolve and what keeps coming back." },
+  { id: "monitoring", label: "Monitoring", icon: Pulse, about: "An example of how monitoring tools could sit beside your incidents." },
+];
 
 // ── PDF Export ──
 const startPDF = (title) => {
@@ -206,12 +172,14 @@ const formatTime = (minutes) => {
   return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
 };
 
-const getSLAColor = (remaining, breached) => {
-  if (breached) return "text-red-500";
-  if (remaining < 30) return "text-red-500";
-  if (remaining < 60) return "text-amber-500";
-  return "text-green-500";
+const getSLAColor = ({ sla_remaining_minutes: remaining, sla_breached: breached, status }) => {
+  if (status === "RESOLVED" && !breached) return "text-green-700";
+  if (breached || remaining < 30) return "text-red-700";
+  if (remaining < 60) return "text-amber-700";
+  return "text-green-700";
 };
+
+const slaText = (inc) => inc.sla_breached ? "Breached" : inc.status === "RESOLVED" ? "Met" : `${formatTime(inc.sla_remaining_minutes)} left`;
 
 const formatDate = (iso) => {
   if (!iso) return "--";
@@ -221,6 +189,35 @@ const formatDate = (iso) => {
 };
 
 
+/** Counts as labelled bars, which stay readable with only a few incidents */
+const Breakdown = ({ title, rows, total }) => (
+  <Card title={title}>
+    <ul className="space-y-3 text-sm">
+      {rows.map((r) => (
+        <li key={r.label} className="grid grid-cols-[7rem_1fr_2rem] items-center gap-3">
+          <span className="truncate">{r.label}</span>
+          <span className="h-2 rounded-full bg-canvas overflow-hidden" aria-hidden="true"><span className="block h-full rounded-full" style={{ width: `${total ? (r.value / total) * 100 : 0}%`, background: r.color }} /></span>
+          <span className="text-right font-semibold tabular-nums">{r.value}</span>
+        </li>
+      ))}
+    </ul>
+  </Card>
+);
+
+const TICK = { fontSize: 12, fill: "#4A587E" };
+const TrendChart = ({ data, legend, decimals, children }) => (
+  <ResponsiveContainer width="100%" height={240}>
+    <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
+      <CartesianGrid vertical={false} stroke="#DFE5F1" />
+      <XAxis dataKey="date" tick={TICK} tickLine={false} axisLine={{ stroke: "#DFE5F1" }} />
+      <YAxis allowDecimals={Boolean(decimals)} tick={TICK} tickLine={false} axisLine={false} />
+      <Tooltip cursor={{ fill: "#E9EFFF" }} contentStyle={{ borderRadius: 8, borderColor: "#DFE5F1", fontSize: 13 }} labelStyle={{ color: "#0F1F47" }} />
+      {legend && <Legend iconType="circle" iconSize={8} formatter={(v) => <span style={{ color: "#4A587E", fontSize: 13 }}>{v}</span>} />}
+      {children}
+    </BarChart>
+  </ResponsiveContainer>
+);
+
 function App() {
   const [activeTab, setActiveTab] = useState("analyze");
   const [ticketText, setTicketText] = useState("");
@@ -229,10 +226,14 @@ function App() {
   const [result, setResult] = useState(null);
   const [loadingText, setLoadingText] = useState("");
   
+  const resultRef = useRef(null);
+
   // Dashboard state
   const [dashboard, setDashboard] = useState(null);
   const [incidents, setIncidents] = useState([]);
-  const [simulationRunning, setSimulationRunning] = useState(false);
+  const [dashboardError, setDashboardError] = useState(false);
+  const [sim, setSim] = useState({ running: false, created: 0, total: 0, outcome: null });
+  const [simBusy, setSimBusy] = useState(false);
   const [selectedIncident, setSelectedIncident] = useState(null);
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState({});
@@ -250,15 +251,15 @@ function App() {
   // ── Dashboard fetch ──
   const fetchDashboard = useCallback(async () => {
     try {
-      const [dashRes, incRes, simRes] = await Promise.all([
+      const [dashRes, incRes] = await Promise.all([
         axios.get(`${API}/sla-dashboard`),
-        axios.get(`${API}/incidents?limit=20`),
-        axios.get(`${API}/simulate/status`)
+        axios.get(`${API}/incidents?limit=20`)
       ]);
       setDashboard(dashRes.data);
       setIncidents(incRes.data);
-      setSimulationRunning(simRes.data.running);
+      setDashboardError(false);
     } catch (error) {
+      setDashboardError(true);
       console.error("Dashboard fetch error:", error);
     }
   }, []);
@@ -270,6 +271,37 @@ function App() {
       return () => clearInterval(interval);
     }
   }, [activeTab, fetchDashboard]);
+
+  // ── Simulation progress ── checked on every tab, on load and until the simulation ends
+  const checkSimulation = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${API}/simulate/progress`);
+      setSim(data);
+      return data;
+    } catch {
+      return null; // the next check tries again
+    }
+  }, []);
+
+  useEffect(() => { checkSimulation(); }, [checkSimulation]);
+
+  useEffect(() => {
+    if (!sim.running) return;
+    const interval = setInterval(async () => {
+      const latest = await checkSimulation();
+      if (latest && !latest.running && latest.outcome !== "STOPPED") {
+        const made = `${latest.created} of ${latest.total} sample incidents created`;
+        if (latest.outcome === "FINISHED") toast.success(`Simulation finished: ${made}`);
+        else toast.warning(`Simulation ended early: ${made}. ${latest.outcome === "LIMIT" ? "The demo's analysis limit was reached." : "Some analyses didn't complete."}`);
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [sim.running, checkSimulation]);
+
+  // Show each new sample incident as soon as it is ready
+  useEffect(() => {
+    if (activeTab === "dashboard" && sim.created > 0) fetchDashboard();
+  }, [activeTab, sim.created, fetchDashboard]);
 
   // ── History fetch ──
   const fetchHistory = useCallback(async (page = 1) => {
@@ -315,7 +347,7 @@ function App() {
   // ── Loading animation ──
   useEffect(() => {
     if (isAnalyzing) {
-      const texts = ["ANALYZING...", "QUERYING RAG...", "COMPUTING...", "GENERATING..."];
+      const texts = ["Reading the ticket...", "Searching the runbooks...", "Comparing possible causes...", "Writing the steps..."];
       let i = 0;
       const interval = setInterval(() => { setLoadingText(texts[i % texts.length]); i++; }, 1500);
       return () => clearInterval(interval);
@@ -338,27 +370,51 @@ function App() {
     }
   };
 
+  // On a narrow screen the answer is below the ticket, so bring it into view
+  useEffect(() => {
+    if ((isAnalyzing || result?.id) && window.innerWidth < 1280) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [isAnalyzing, result?.id]);
+
   const toggleSimulation = async () => {
+    setSimBusy(true);
     try {
-      if (simulationRunning) {
+      if (sim.running) {
         await axios.post(`${API}/simulate/stop`);
         toast.info("Simulation stopped");
       } else {
         await axios.post(`${API}/simulate/start`);
-        toast.success("Simulation started - it stops by itself after a few incidents");
+        setActiveTab("dashboard"); // where the new incidents appear
       }
-      setSimulationRunning(!simulationRunning);
+      await checkSimulation();
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Simulation toggle failed");
+      toast.error(error.response?.data?.detail || "The simulation couldn't be changed. Please try again.");
+    } finally {
+      setSimBusy(false);
     }
   };
+
+  // The same incident can be open on the Analyze tab and in the side panel
+  const showIncident = (data) => {
+    setResult((r) => (r?.id === data.id ? data : r));
+    setSelectedIncident((i) => (i?.id === data.id ? data : i));
+  };
+  const openIncident = (inc) => { setEditMode(false); setEditData({}); setSelectedIncident(inc); };
+  const closeIncident = () => { setSelectedIncident(null); setEditMode(false); };
+
+  useEffect(() => {
+    if (!selectedIncident) return;
+    const onKey = (e) => { if (e.key === "Escape" && !editMode) closeIncident(); };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+  }, [selectedIncident, editMode]);
 
   const updateIncidentStatus = async (id, status) => {
     try {
       const { data } = await axios.patch(`${API}/incidents/${id}`, { status });
-      toast.success(`Incident ${status.toLowerCase()}`);
+      toast.success(status === "RESOLVED" ? "Incident resolved" : "Work started");
+      showIncident(data);
       fetchDashboard();
-      if (selectedIncident?.id === id) setSelectedIncident(data);
     } catch (error) {
       toast.error("Update failed");
     }
@@ -368,8 +424,7 @@ function App() {
   const judgeCause = async (id, hypothesis_id, hypothesis_status) => {
     try {
       const { data } = await axios.patch(`${API}/incidents/${id}`, { hypothesis_id, hypothesis_status });
-      setResult((r) => (r?.id === id ? data : r));
-      setSelectedIncident((i) => (i?.id === id ? data : i));
+      showIncident(data);
     } catch (error) {
       toast.error(error.response?.data?.detail || "Update failed");
     }
@@ -377,7 +432,8 @@ function App() {
 
   const saveIncidentEdit = async () => {
     try {
-      await axios.patch(`${API}/incidents/${selectedIncident.id}`, editData);
+      const { data } = await axios.patch(`${API}/incidents/${selectedIncident.id}`, editData);
+      showIncident(data);
       toast.success("Incident updated");
       setEditMode(false);
       fetchDashboard();
@@ -388,175 +444,116 @@ function App() {
 
   const copyToClipboard = (text) => { navigator.clipboard.writeText(text); toast.success("Copied to clipboard"); };
 
-  // ── Tab config ──
- const tabs = [
-  { id: "analyze", label: "ANALYZE" },
-  { id: "dashboard", label: "DASHBOARD" },
-  { id: "history", label: "HISTORY" },
-  { id: "trends", label: "TRENDS" },
-  { id: "monitoring", label: "MONITORING" }
-
-  ];
+  const tab = TABS.find((t) => t.id === activeTab);
+  const viewProps = {
+    url: `${API}/incidents`, onChange: showIncident, onCopy: copyToClipboard, onJudge: judgeCause,
+    onStatus: updateIncidentStatus, onExport: exportIncidentPDF, onExportReport: exportReportPDF,
+  };
+  const simulateButton = (className) => (
+    <button data-testid="simulation-toggle" onClick={toggleSimulation} disabled={simBusy} className={className}
+      title={sim.running ? "Stop creating sample incidents" : "Creates sample incidents and sends them to the AI. It stops by itself."}>
+      {sim.running ? <Stop weight="fill" size={14} /> : <Play weight="fill" size={14} />}
+      {simBusy ? "Please wait" : sim.running ? "Stop simulation" : "Start simulation"}
+    </button>
+  );
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA]">
-      <Toaster position="top-right" richColors />
-      
-      {/* Header */}
-      <header className="border-b border-black/10 bg-white sticky top-0 z-50">
-        <div className="max-w-[1800px] mx-auto px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-black flex items-center justify-center">
-                <Cpu className="text-white" size={24} weight="bold" />
-              </div>
-              <div>
-                <h1 className="font-heading text-xl font-black tracking-tighter">AI INCIDENT CO-PILOT</h1>
-                <p className="text-xs font-mono text-gray-400">PROTOTYPE</p>
-              </div>
-            </div>
-            
-            <div className="order-last xl:order-none w-full xl:w-auto flex flex-wrap gap-1" data-testid="nav-tabs">
-              {tabs.map(t => (
-                <button
-                  key={t.id}
-                  data-testid={`tab-${t.id}`}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold transition-all ${activeTab === t.id ? "bg-black text-white" : "bg-gray-100 hover:bg-gray-200"}`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+    <div className="min-h-screen lg:pl-60 pb-20 lg:pb-0">
+      <Toaster position="bottom-right" mobileOffset={{ bottom: 76 }} richColors />
 
-            <button
-              data-testid="simulation-toggle"
-              onClick={toggleSimulation}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-bold transition-all ${simulationRunning ? "bg-red-500 text-white" : "bg-green-500 text-white"}`}
-            >
-              {simulationRunning ? <Stop weight="fill" size={16} /> : <Play weight="fill" size={16} />}
-              {simulationRunning ? "STOP SIM" : "START SIM"}
-            </button>
+      {/* Name and safety note, down the side on a wide screen */}
+      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-60 bg-ink text-white flex-col justify-between z-30">
+        <div className="h-[73px] px-5 flex items-center gap-3 border-b border-white/10">
+          <span className="w-9 h-9 rounded-lg bg-brand flex items-center justify-center shrink-0"><ShieldCheck size={20} weight="bold" /></span>
+          <div>
+            <p className="text-sm font-semibold leading-tight">AI Incident Co-Pilot</p>
+            <p className="text-xs text-[#B9CBF3]">SD Advisory</p>
           </div>
         </div>
+        <div className="p-5 text-xs text-[#B9CBF3] leading-relaxed">
+          <p className="font-semibold text-white mb-1">Prototype</p>
+          <p>Don&apos;t enter personal or confidential data.</p>
+        </div>
+      </aside>
+
+      <nav data-testid="nav-tabs" aria-label="Main"
+        className="fixed z-40 bottom-0 inset-x-0 flex bg-white border-t border-line lg:right-auto lg:bottom-auto lg:top-[73px] lg:w-60 lg:flex-col lg:gap-1 lg:p-3 lg:bg-transparent lg:border-0">
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} data-testid={`tab-${id}`} onClick={() => setActiveTab(id)} aria-current={activeTab === id ? "page" : undefined}
+            className={`flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 px-1 lg:px-3 py-2 lg:py-2.5 lg:rounded-lg text-[11px] lg:text-sm font-medium transition-colors -outline-offset-2 ${
+              activeTab === id ? "text-brand lg:text-white lg:bg-white/10" : "text-soft lg:text-[#B9CBF3] lg:hover:bg-white/5 lg:hover:text-white"}`}>
+            <Icon size={20} weight={activeTab === id ? "fill" : "regular"} /> {label}
+          </button>
+        ))}
+      </nav>
+
+      <header className="sticky top-0 z-20 bg-white border-b border-line">
+        <div className="lg:h-[72px] px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="lg:hidden text-xs text-soft">AI Incident Co-Pilot</p>
+            <h1 className="text-lg font-semibold leading-tight flex items-center gap-2">{tab.label}<span className="lg:hidden chip bg-amber-100 text-amber-900">Prototype</span></h1>
+            <p className="hidden sm:block text-sm text-soft truncate">{tab.about}</p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden lg:inline-flex chip bg-amber-100 text-amber-900">Prototype</span>
+            {simulateButton(sim.running ? "btn-secondary" : "btn-primary")}
+          </div>
+        </div>
+        {sim.running && (
+          <div className="px-4 sm:px-6 py-2 bg-brand-tint border-t border-brand-line text-sm flex flex-wrap items-center gap-x-4 gap-y-1" role="status" data-testid="simulation-progress">
+            <span className="font-medium">Simulation running: {sim.created} of {sim.total} sample incidents created</span>
+            <span className="h-1.5 w-32 rounded-full bg-white overflow-hidden" aria-hidden="true">
+              <span className="block h-full bg-brand transition-all" style={{ width: `${(sim.created / (sim.total || 1)) * 100}%` }} />
+            </span>
+            {activeTab !== "dashboard" && <button onClick={() => setActiveTab("dashboard")} className="link">See them on the dashboard</button>}
+          </div>
+        )}
       </header>
 
-      <main className="max-w-[1800px] mx-auto p-4">
-        
+      <main className="max-w-[1600px] mx-auto p-4 sm:p-6">
+
         {/* ═══════════ ANALYZE TAB ═══════════ */}
         {activeTab === "analyze" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-4 space-y-4">
-              <div className="bg-white border border-black/10 p-4">
-                <div className="flex justify-between mb-2">
-                  <span className="text-xs font-mono text-gray-400">INCIDENT TICKET</span>
-                  <span className="text-xs font-mono text-gray-400">{ticketText.length} chars</span>
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
+            <div className="xl:col-span-4 space-y-4 min-w-0">
+              <Card>
+                <div className="flex justify-between items-baseline mb-2">
+                  <label htmlFor="ticket" className="text-sm font-semibold">Incident ticket</label>
+                  <span className="text-xs text-soft">{ticketText.length.toLocaleString()} characters</span>
                 </div>
-                <textarea
-                  data-testid="ticket-textarea"
-                  className="w-full h-64 p-3 border border-black/20 font-mono text-sm resize-none focus:border-black focus:ring-1 focus:ring-black outline-none"
-                  placeholder="Paste incident ticket here..."
-                  value={ticketText}
-                  onChange={(e) => setTicketText(e.target.value)}
-                  disabled={isAnalyzing}
-                />
+                <textarea id="ticket" data-testid="ticket-textarea" className="field h-56 font-mono text-[13px] leading-relaxed resize-y"
+                  placeholder="Paste the ticket here: what happened, when it started, who is affected and any error messages."
+                  value={ticketText} onChange={(e) => setTicketText(e.target.value)} disabled={isAnalyzing} />
+                <p className="text-xs text-soft mt-3 mb-1.5">Or try a sample ticket</p>
+                <div className="flex flex-wrap gap-2">
+                  {SAMPLE_TICKETS.map((s, i) => (
+                    <button key={i} onClick={() => { setTicketText(s.ticket); setResult(null); }} disabled={isAnalyzing}
+                      className="btn-secondary btn-small" data-testid={`sample-ticket-${i}`}>{s.title}</button>
+                  ))}
+                </div>
                 <ExtraInputs value={extras} onChange={setExtras} disabled={isAnalyzing} />
                 <ImportPastIncidents url={`${API}/past-incidents`} disabled={isAnalyzing} />
-                <button
-                  data-testid="analyze-button"
-                  onClick={handleAnalyze}
-                  disabled={isAnalyzing || !ticketText.trim()}
-                  className="w-full mt-3 bg-black text-white py-3 font-bold disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {isAnalyzing ? loadingText : <><ArrowRight weight="bold" /> ANALYZE</>}
+                <button data-testid="analyze-button" onClick={handleAnalyze} disabled={isAnalyzing || !ticketText.trim()} className="btn-primary w-full mt-4 py-3">
+                  {isAnalyzing ? "Analyzing..." : "Analyze ticket"}
                 </button>
-              </div>
-              
-              <div className="bg-white border border-black/10 p-4">
-                <span className="text-xs font-mono text-gray-400 block mb-3">SAMPLE TICKETS</span>
-                {SAMPLE_TICKETS.map((s, i) => (
-                  <button key={i} onClick={() => { setTicketText(s.ticket); setResult(null); }}
-                    className="w-full text-left px-3 py-2 mb-2 border border-black/10 hover:border-black text-sm flex items-center gap-2"
-                    data-testid={`sample-ticket-${i}`}
-                  >
-                    <Clipboard size={14} /> {s.title}
-                  </button>
-                ))}
-              </div>
+              </Card>
             </div>
 
-            <div className="lg:col-span-8 space-y-4">
+            <div ref={resultRef} className="xl:col-span-8 min-w-0 scroll-mt-24">
               {isAnalyzing ? (
-                <div className="bg-white border-2 border-black/20 p-12 flex flex-col items-center animate-pulse">
-                  <Cpu size={48} className="mb-4" />
-                  <p className="font-mono">{loadingText}</p>
-                </div>
+                <div className="panel"><Loading>{loadingText || "Reading the ticket..."}</Loading></div>
               ) : result ? (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="bg-white border border-black/10 p-4">
-                      <span className="text-xs font-mono text-gray-400 block mb-2">PRIORITY</span>
-                      <PriorityBadge priority={result.priority} />
-                      <p className="text-xs mt-2 text-gray-500">SLA: {result.sla_target_minutes} min</p>
-                    </div>
-                    <div className="bg-white border border-black/10 p-4">
-                      <span className="text-xs font-mono text-gray-400 block mb-2">EVIDENCE FOR THE LIKELIEST CAUSE</span>
-                      <EvidenceLevel level={result.evidence_level} />
-                      <p className="text-xs mt-2 text-gray-500">{levelNote(result.evidence_level)}</p>
-                      {result.needs_human_review && <p className="text-xs mt-2 text-amber-600 font-bold">NEEDS HUMAN REVIEW</p>}
-                    </div>
-                  </div>
-
-                  <SampleNote incident={result} />
-
-                  {result.key_signals?.length > 0 && (
-                    <div className="bg-white border border-black/10 p-4">
-                      <span className="text-xs font-mono text-gray-400 block mb-2">KEY SIGNALS DETECTED</span>
-                      <div className="flex flex-wrap gap-2">
-                        {result.key_signals.map((signal, i) => (
-                          <span key={i} className="px-2 py-1 bg-gray-100 text-xs font-mono">{signal}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="bg-white border border-black/10 p-4">
-                    <span className="text-xs font-mono text-gray-400 block mb-2">SUMMARY</span>
-                    <p>{result.summary}</p>
-                  </div>
-
-                  <EvidencePanel incident={result} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(result.id, cause, status)} />
-                  <PastIncidents items={result.similar_incidents} />
-                  <Timeline incident={result} />
-                  <Updates url={`${API}/incidents`} incident={result} onChange={setResult} onCopy={copyToClipboard} />
-                  <PostIncidentReport url={`${API}/incidents`} incident={result} onChange={setResult} onExport={(report) => exportReportPDF(report, result.id)} />
-
-                  {result.priority === "P1" && result.bridge_update !== "N/A" && (
-                    <div className="bg-black text-white p-4">
-                      <div className="flex justify-between mb-2">
-                        <span className="text-xs font-mono text-gray-400">P1 BRIDGE COMMUNICATION</span>
-                        <button onClick={() => copyToClipboard(result.bridge_update)} className="text-xs text-blue-400 flex items-center gap-1">
-                          <Copy size={12} /> Copy
-                        </button>
-                      </div>
-                      <p className="font-mono text-sm whitespace-pre-wrap">{result.bridge_update}</p>
-                    </div>
-                  )}
-
-                  {/* Export PDF button */}
-                  <button
-                    data-testid="export-pdf-analyze"
-                    onClick={() => exportIncidentPDF(result)}
-                    className="flex items-center gap-2 px-4 py-2 bg-gray-900 text-white text-sm font-bold hover:bg-black transition-colors"
-                  >
-                    <FilePdf size={16} weight="fill" /> EXPORT PDF
-                  </button>
-                </>
+                <div className="panel overflow-hidden"><IncidentView key={result.id} incident={result} exportTestId="export-pdf-analyze" {...viewProps} /></div>
               ) : (
-                <div className="bg-white border-2 border-dashed border-black/20 p-12 flex flex-col items-center text-gray-400">
-                  <User size={48} className="mb-4" />
-                  <p className="font-bold">Ready to Analyze</p>
-                  <p className="text-sm">Paste a ticket or select a sample</p>
+                <div className="panel">
+                  <Empty icon={ClipboardText} title="No ticket analyzed yet">Paste a ticket or pick a sample, then choose Analyze ticket.</Empty>
+                  <ul className="grid sm:grid-cols-3 border-t border-line divide-y sm:divide-y-0 sm:divide-x divide-line text-sm">
+                    {[["Causes you can check", "Each possible cause links to the ticket line, alert or runbook behind it."],
+                      ["A person decides", "You confirm or reject causes. The app never changes or restarts a system."],
+                      ["Ready for the write-up", "Draft updates and a post-incident report, with the gaps marked."]].map(([title, text]) => (
+                      <li key={title} className="p-5"><p className="font-semibold flex items-center gap-2"><CheckCircle size={16} className="text-brand shrink-0" weight="fill" />{title}</p><p className="text-soft mt-1">{text}</p></li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
@@ -564,221 +561,145 @@ function App() {
         )}
 
         {/* ═══════════ DASHBOARD TAB ═══════════ */}
+        {activeTab === "dashboard" && !dashboard && (
+          <div className="panel">
+            {dashboardError ? (
+              <Empty icon={WarningCircle} title="The dashboard couldn't load" action={<button onClick={fetchDashboard} className="btn-secondary"><ArrowClockwise size={16} /> Try again</button>}>
+                The service didn&apos;t answer. The page keeps trying by itself.
+              </Empty>
+            ) : <Loading>Loading the dashboard...</Loading>}
+          </div>
+        )}
         {activeTab === "dashboard" && dashboard && (
-          <div className="space-y-6" data-testid="dashboard-tab">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="space-y-4 sm:space-y-6" data-testid="dashboard-tab">
+            {dashboardError && <p className="notice">The service isn&apos;t answering, so these figures may be out of date.</p>}
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
               {[
-                { icon: <ChartPie size={16} />, label: "TOTAL INCIDENTS", value: dashboard.total_incidents, color: "" },
-                { icon: <Timer size={16} />, label: "ACTIVE", value: dashboard.active_incidents, color: "text-amber-500" },
-                { icon: <Warning size={16} />, label: "SLA BREACHED", value: `${dashboard.breach_percentage}%`, color: "text-red-500" },
-                { icon: <Clock size={16} />, label: "AVG RESOLUTION", value: formatTime(dashboard.avg_resolution_minutes), color: "" }
-              ].map((kpi, i) => (
-                <div key={i} className="bg-white border border-black/10 p-4">
-                  <div className="flex items-center gap-2 text-gray-400 mb-1">{kpi.icon}<span className="text-xs font-mono">{kpi.label}</span></div>
-                  <p className={`text-3xl font-black ${kpi.color}`}>{kpi.value}</p>
+                { icon: ChartBar, label: "Total incidents", value: dashboard.total_incidents, note: `${dashboard.resolved_incidents} resolved` },
+                { icon: Timer, label: "Active", value: dashboard.active_incidents, note: `${dashboard.status_breakdown.IN_PROGRESS} in progress` },
+                { icon: WarningCircle, label: "SLA breached", value: `${dashboard.breach_percentage}%`, note: `${dashboard.breached_incidents} of ${dashboard.total_incidents} incidents`, alert: dashboard.breached_incidents > 0 },
+                { icon: Clock, label: "Average time to resolve", value: dashboard.resolved_incidents ? formatTime(dashboard.avg_resolution_minutes) : "--", note: dashboard.resolved_incidents ? `From ${dashboard.resolved_incidents} resolved` : "Nothing resolved yet" },
+              ].map(({ icon: Icon, label, value, note, alert }) => (
+                <div key={label} className="panel p-4 sm:p-5">
+                  <div className="flex items-center gap-2 text-soft text-sm"><Icon size={18} className="shrink-0" />{label}</div>
+                  <p className={`text-2xl sm:text-3xl font-semibold mt-2 ${alert ? "text-red-700" : ""}`}>{value}</p>
+                  <p className="text-xs text-soft mt-1">{note}</p>
                 </div>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white border border-black/10 p-4">
-                <span className="text-xs font-mono text-gray-400 block mb-4">PRIORITY DISTRIBUTION</span>
-                <ResponsiveContainer width="100%" height={200}>
-                  <PieChart>
-                    <Pie data={[
-                      { name: "P1", value: dashboard.priority_breakdown.P1 },
-                      { name: "P2", value: dashboard.priority_breakdown.P2 },
-                      { name: "P3", value: dashboard.priority_breakdown.P3 }
-                    ]} cx="50%" cy="50%" innerRadius={40} outerRadius={80} dataKey="value"
-                      label={({ name, value }) => `${name}: ${value}`}>
-                      <Cell fill={PRIORITY_COLORS.P1} /><Cell fill={PRIORITY_COLORS.P2} /><Cell fill={PRIORITY_COLORS.P3} />
-                    </Pie>
-                    <Legend />
-                  </PieChart>
-                </ResponsiveContainer>
+            <div className="panel overflow-hidden">
+              <div className="flex justify-between items-center px-4 sm:px-5 py-4">
+                <h3 className="text-sm font-semibold">Recent incidents</h3>
+                <button onClick={fetchDashboard} className="link text-sm"><ArrowClockwise size={14} /> Refresh</button>
               </div>
-              <div className="bg-white border border-black/10 p-4">
-                <span className="text-xs font-mono text-gray-400 block mb-4">STATUS BREAKDOWN</span>
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={[
-                    { name: "OPEN", value: dashboard.status_breakdown.OPEN, fill: STATUS_COLORS.OPEN },
-                    { name: "IN_PROGRESS", value: dashboard.status_breakdown.IN_PROGRESS, fill: STATUS_COLORS.IN_PROGRESS },
-                    { name: "RESOLVED", value: dashboard.status_breakdown.RESOLVED, fill: STATUS_COLORS.RESOLVED }
-                  ]}>
-                    <XAxis dataKey="name" tick={{ fontSize: 10 }} /><YAxis /><Tooltip />
-                    <Bar dataKey="value" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              {incidents.length === 0 ? (
+                <div className="border-t border-line">
+                  {sim.running ? <Loading>Creating the first sample incident...</Loading> : (
+                    <Empty icon={SquaresFour} title="No incidents yet" action={<button onClick={() => setActiveTab("analyze")} className="btn-secondary">Analyze a ticket</button>}>
+                      Analyze a ticket, or choose Start simulation at the top to fill this page with sample incidents.
+                    </Empty>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="table-head">
+                      <tr>{["Summary", "Priority", "Status", "SLA", "Actions"].map((h) => <th key={h} className="px-4 sm:px-5 py-2.5 font-semibold">{h}</th>)}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {incidents.map((inc) => (
+                        <tr key={inc.id} className="hover:bg-canvas/60">
+                          <td className="px-4 sm:px-5 py-3 min-w-[240px] xl:max-w-lg">
+                            <button onClick={() => openIncident(inc)} className="text-left font-medium hover:text-brand hover:underline line-clamp-2">{inc.summary}</button>
+                          </td>
+                          <td className="px-4 sm:px-5 py-3"><PriorityBadge priority={inc.priority} /></td>
+                          <td className="px-4 sm:px-5 py-3"><StatusBadge status={inc.status} /></td>
+                          <td className={`px-4 sm:px-5 py-3 whitespace-nowrap font-medium ${getSLAColor(inc)}`}>{slaText(inc)}</td>
+                          <td className="px-4 sm:px-5 py-3">
+                            <div className="flex gap-2">
+                              {inc.status === "OPEN" && <button onClick={() => updateIncidentStatus(inc.id, "IN_PROGRESS")} className="btn-secondary btn-small">Start work</button>}
+                              {inc.status !== "RESOLVED" && <button onClick={() => updateIncidentStatus(inc.id, "RESOLVED")} className="btn-secondary btn-small">Resolve</button>}
+                              <button onClick={() => exportIncidentPDF(inc)} className="btn-secondary btn-small" aria-label="Export PDF" title="Export PDF"><FilePdf size={14} /></button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
-            <div className="bg-white border border-black/10">
-              <div className="flex justify-between items-center p-4 border-b border-black/10">
-                <span className="text-xs font-mono text-gray-400">RECENT INCIDENTS</span>
-                <button onClick={fetchDashboard} className="text-xs flex items-center gap-1 text-blue-600"><ArrowClockwise size={12} /> Refresh</button>
+            {dashboard.total_incidents > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Breakdown title="By priority" total={dashboard.total_incidents} rows={[["P1 Critical", "P1"], ["P2 High", "P2"], ["P3 Minor", "P3"]].map(([label, key]) => ({ label, value: dashboard.priority_breakdown[key], color: PRIORITY_COLORS[key] }))} />
+                <Breakdown title="By status" total={dashboard.total_incidents} rows={[["Open", "OPEN"], ["In progress", "IN_PROGRESS"], ["Resolved", "RESOLVED"]].map(([label, key]) => ({ label, value: dashboard.status_breakdown[key], color: STATUS_COLORS[key] }))} />
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50 text-xs font-mono text-gray-500">
-                    <tr>
-                      <th className="p-3 text-left">SUMMARY</th>
-                      <th className="p-3 text-left">PRIORITY</th>
-                      <th className="p-3 text-left">STATUS</th>
-                      <th className="p-3 text-left">SLA TIMER</th>
-                      <th className="p-3 text-left">ACTIONS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {incidents.map((inc) => (
-                      <tr key={inc.id} className="border-t border-black/5 hover:bg-gray-50">
-                        <td className="p-3 max-w-xs truncate">
-                          <button onClick={() => setSelectedIncident(inc)} className="text-left hover:underline">{inc.summary?.slice(0, 60)}...</button>
-                        </td>
-                        <td className="p-3"><PriorityBadge priority={inc.priority} /></td>
-                        <td className="p-3"><StatusBadge status={inc.status} /></td>
-                        <td className={`p-3 font-mono ${getSLAColor(inc.sla_remaining_minutes, inc.sla_breached)}`}>
-                          {inc.sla_breached ? "BREACHED" : formatTime(inc.sla_remaining_minutes)}
-                        </td>
-                        <td className="p-3">
-                          <div className="flex gap-1">
-                            {inc.status === "OPEN" && (
-                              <button onClick={() => updateIncidentStatus(inc.id, "IN_PROGRESS")} className="px-2 py-1 bg-amber-100 text-amber-700 text-xs">Start</button>
-                            )}
-                            {inc.status !== "RESOLVED" && (
-                              <button onClick={() => updateIncidentStatus(inc.id, "RESOLVED")} className="px-2 py-1 bg-green-100 text-green-700 text-xs">Resolve</button>
-                            )}
-                            <button onClick={() => exportIncidentPDF(inc)} className="px-2 py-1 bg-gray-100 text-gray-600 text-xs" title="Export PDF"><FilePdf size={12} weight="fill" /></button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            )}
           </div>
         )}
 
         {/* ═══════════ HISTORY TAB ═══════════ */}
         {activeTab === "history" && (
           <div className="space-y-4" data-testid="history-tab">
-            {/* Filters */}
-            <div className="bg-white border border-black/10 p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Funnel size={16} className="text-gray-400" />
-                <span className="text-xs font-mono text-gray-400">FILTERS</span>
+            <Card>
+              <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <label className="text-xs font-medium text-soft col-span-2 lg:col-span-1">Search
+                  <input data-testid="history-search" type="text" placeholder="Words in the summary" className="field h-10 mt-1" value={historyFilter.search}
+                    onChange={(e) => setHistoryFilter({ ...historyFilter, search: e.target.value })} />
+                </label>
+                <label className="text-xs font-medium text-soft">Priority
+                  <select data-testid="history-priority-filter" className="field h-10 mt-1" value={historyFilter.priority}
+                    onChange={(e) => setHistoryFilter({ ...historyFilter, priority: e.target.value })}>
+                    <option value="">All</option><option value="P1">P1 Critical</option><option value="P2">P2 High</option><option value="P3">P3 Minor</option>
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-soft">Status
+                  <select data-testid="history-status-filter" className="field h-10 mt-1" value={historyFilter.status}
+                    onChange={(e) => setHistoryFilter({ ...historyFilter, status: e.target.value })}>
+                    <option value="">All</option><option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="RESOLVED">Resolved</option>
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-soft min-w-0">From
+                  <input data-testid="history-date-from" type="date" className="field h-10 mt-1" value={historyFilter.date_from}
+                    onChange={(e) => setHistoryFilter({ ...historyFilter, date_from: e.target.value })} />
+                </label>
+                <label className="text-xs font-medium text-soft min-w-0">To
+                  <input data-testid="history-date-to" type="date" className="field h-10 mt-1" value={historyFilter.date_to}
+                    onChange={(e) => setHistoryFilter({ ...historyFilter, date_to: e.target.value })} />
+                </label>
+                <button data-testid="history-apply-filters" onClick={() => fetchHistory(1)} className="btn-primary h-10 col-span-2 lg:col-span-1"><MagnifyingGlass size={16} /> Search</button>
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-                <div className="relative">
-                  <MagnifyingGlass size={14} className="absolute left-2.5 top-2.5 text-gray-400" />
-                  <input
-                    data-testid="history-search"
-                    type="text"
-                    placeholder="Search summaries..."
-                    className="w-full pl-8 pr-3 py-2 border border-black/15 text-sm focus:border-black outline-none"
-                    value={historyFilter.search}
-                    onChange={(e) => setHistoryFilter({ ...historyFilter, search: e.target.value })}
-                  />
-                </div>
-                <select
-                  data-testid="history-priority-filter"
-                  className="border border-black/15 px-3 py-2 text-sm focus:border-black outline-none"
-                  value={historyFilter.priority}
-                  onChange={(e) => setHistoryFilter({ ...historyFilter, priority: e.target.value })}
-                >
-                  <option value="">All Priorities</option>
-                  <option value="P1">P1 - Critical</option>
-                  <option value="P2">P2 - High</option>
-                  <option value="P3">P3 - Minor</option>
-                </select>
-                <select
-                  data-testid="history-status-filter"
-                  className="border border-black/15 px-3 py-2 text-sm focus:border-black outline-none"
-                  value={historyFilter.status}
-                  onChange={(e) => setHistoryFilter({ ...historyFilter, status: e.target.value })}
-                >
-                  <option value="">All Statuses</option>
-                  <option value="OPEN">Open</option>
-                  <option value="IN_PROGRESS">In Progress</option>
-                  <option value="RESOLVED">Resolved</option>
-                </select>
-                <input
-                  data-testid="history-date-from"
-                  type="date"
-                  className="border border-black/15 px-3 py-2 text-sm focus:border-black outline-none"
-                  value={historyFilter.date_from}
-                  onChange={(e) => setHistoryFilter({ ...historyFilter, date_from: e.target.value })}
-                />
-                <input
-                  data-testid="history-date-to"
-                  type="date"
-                  className="border border-black/15 px-3 py-2 text-sm focus:border-black outline-none"
-                  value={historyFilter.date_to}
-                  onChange={(e) => setHistoryFilter({ ...historyFilter, date_to: e.target.value })}
-                />
-                <button
-                  data-testid="history-apply-filters"
-                  onClick={() => fetchHistory(1)}
-                  className="bg-black text-white text-sm font-bold px-4 py-2 flex items-center justify-center gap-2"
-                >
-                  <MagnifyingGlass size={14} /> SEARCH
-                </button>
-              </div>
-            </div>
+            </Card>
 
-            {/* Results */}
-            <div className="bg-white border border-black/10">
-              <div className="flex justify-between items-center p-4 border-b border-black/10">
-                <div className="flex items-center gap-3">
-                  <ClockCounterClockwise size={16} className="text-gray-400" />
-                  <span className="text-xs font-mono text-gray-400">ANALYSIS HISTORY</span>
-                  <span className="text-xs font-mono bg-gray-100 px-2 py-0.5">{historyData.total} results</span>
-                </div>
+            <div className="panel overflow-hidden">
+              <div className="flex items-center gap-2 px-4 sm:px-5 py-4">
+                <h3 className="text-sm font-semibold">Analyzed incidents</h3>
+                <span className="chip bg-brand-tint text-brand-dark">{historyData.total}</span>
               </div>
 
-              {historyLoading ? (
-                <div className="p-12 text-center text-gray-400 animate-pulse"><Cpu size={32} className="mx-auto mb-2" />Loading...</div>
-              ) : historyData.items.length === 0 ? (
-                <div className="p-12 text-center text-gray-400">
-                  <ClockCounterClockwise size={32} className="mx-auto mb-2" />
-                  <p className="font-bold">No incidents found</p>
-                  <p className="text-sm">Adjust your filters or analyze some tickets first</p>
-                </div>
+              {historyLoading && historyData.items.length === 0 ? <Loading>Loading incidents...</Loading> : historyData.items.length === 0 ? (
+                <div className="border-t border-line"><Empty icon={ClockCounterClockwise} title="No incidents found">Change the filters, or analyze a ticket first.</Empty></div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className={`overflow-x-auto ${historyLoading ? "opacity-60" : ""}`}>
                   <table className="w-full text-sm">
-                    <thead className="bg-gray-50 text-xs font-mono text-gray-500">
-                      <tr>
-                        <th className="p-3 text-left">DATE</th>
-                        <th className="p-3 text-left">SUMMARY</th>
-                        <th className="p-3 text-left">PRIORITY</th>
-                        <th className="p-3 text-left">STATUS</th>
-                        <th className="p-3 text-left">CONFIDENCE</th>
-                        <th className="p-3 text-left">SLA</th>
-                        <th className="p-3 text-left">ACTIONS</th>
-                      </tr>
+                    <thead className="table-head">
+                      <tr>{["Date", "Summary", "Priority", "Status", "Evidence", "SLA", "Export"].map((h) => <th key={h} className="px-4 py-2.5 font-semibold">{h}</th>)}</tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y divide-line">
                       {historyData.items.map((inc) => (
-                        <tr key={inc.id} className="border-t border-black/5 hover:bg-gray-50">
-                          <td className="p-3 text-xs font-mono text-gray-500 whitespace-nowrap">{formatDate(inc.created_at)}</td>
-                          <td className="p-3 max-w-xs">
-                            <button onClick={() => setSelectedIncident(inc)} className="text-left hover:underline truncate block max-w-[300px]">
-                              {inc.summary?.slice(0, 80)}
-                            </button>
+                        <tr key={inc.id} className="hover:bg-canvas/60">
+                          <td className="px-4 py-3 text-soft whitespace-nowrap">{formatDate(inc.created_at)}</td>
+                          <td className="px-4 py-3 min-w-[240px] xl:max-w-md">
+                            <button onClick={() => openIncident(inc)} className="text-left font-medium hover:text-brand hover:underline line-clamp-2">{inc.summary}</button>
                           </td>
-                          <td className="p-3"><PriorityBadge priority={inc.priority} /></td>
-                          <td className="p-3"><StatusBadge status={inc.status} /></td>
-                          <td className="p-3">
-                            {inc.evidence_level && <EvidenceLevel level={inc.evidence_level} />}
-                          </td>
-                          <td className={`p-3 font-mono text-xs ${getSLAColor(inc.sla_remaining_minutes, inc.sla_breached)}`}>
-                            {inc.sla_breached ? "BREACHED" : formatTime(inc.sla_remaining_minutes)}
-                          </td>
-                          <td className="p-3">
-                            <button onClick={() => exportIncidentPDF(inc)} className="px-2 py-1 bg-gray-100 text-gray-600 text-xs flex items-center gap-1 hover:bg-gray-200" data-testid={`pdf-export-${inc.id}`}>
-                              <FilePdf size={12} weight="fill" /> PDF
-                            </button>
+                          <td className="px-4 py-3"><PriorityBadge priority={inc.priority} /></td>
+                          <td className="px-4 py-3"><StatusBadge status={inc.status} /></td>
+                          <td className="px-4 py-3">{inc.evidence_level && <EvidenceLevel level={inc.evidence_level} />}</td>
+                          <td className={`px-4 py-3 whitespace-nowrap font-medium ${getSLAColor(inc)}`}>{slaText(inc)}</td>
+                          <td className="px-4 py-3">
+                            <button onClick={() => exportIncidentPDF(inc)} className="btn-secondary btn-small" data-testid={`pdf-export-${inc.id}`}><FilePdf size={14} /> PDF</button>
                           </td>
                         </tr>
                       ))}
@@ -787,27 +708,12 @@ function App() {
                 </div>
               )}
 
-              {/* Pagination */}
               {historyData.pages > 1 && (
-                <div className="flex items-center justify-between p-4 border-t border-black/10">
-                  <span className="text-xs font-mono text-gray-400">Page {historyData.page} of {historyData.pages}</span>
+                <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-t border-line">
+                  <span className="text-sm text-soft">Page {historyData.page} of {historyData.pages}</span>
                   <div className="flex gap-2">
-                    <button
-                      data-testid="history-prev-page"
-                      onClick={() => fetchHistory(historyPage - 1)}
-                      disabled={historyPage <= 1}
-                      className="px-3 py-1 border border-black/15 text-sm disabled:opacity-30 flex items-center gap-1 hover:bg-gray-50"
-                    >
-                      <CaretLeft size={12} /> Prev
-                    </button>
-                    <button
-                      data-testid="history-next-page"
-                      onClick={() => fetchHistory(historyPage + 1)}
-                      disabled={historyPage >= historyData.pages}
-                      className="px-3 py-1 border border-black/15 text-sm disabled:opacity-30 flex items-center gap-1 hover:bg-gray-50"
-                    >
-                      Next <CaretRight size={12} />
-                    </button>
+                    <button data-testid="history-prev-page" onClick={() => fetchHistory(historyPage - 1)} disabled={historyPage <= 1} className="btn-secondary btn-small"><CaretLeft size={12} /> Previous</button>
+                    <button data-testid="history-next-page" onClick={() => fetchHistory(historyPage + 1)} disabled={historyPage >= historyData.pages} className="btn-secondary btn-small">Next <CaretRight size={12} /></button>
                   </div>
                 </div>
               )}
@@ -815,186 +721,77 @@ function App() {
           </div>
         )}
 
-        {/* ═══════════ TRENDS TAB ═══════════ */}
-{/* ═══════════ MONITORING TAB ═══════════ */}
-{activeTab === "monitoring" && (   <MonitoringDashboard />
-)}
-        {activeTab === "trends" && (
-          <div className="space-y-6" data-testid="trends-tab">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ChartLine size={20} className="text-gray-500" />
-                <span className="text-xs font-mono text-gray-400">TRENDS & ANALYTICS</span>
-                {trends && <span className="text-xs font-mono bg-gray-100 px-2 py-0.5">{trends.total_incidents} total incidents</span>}
-              </div>
-              <button onClick={fetchTrends} className="text-xs flex items-center gap-1 text-blue-600"><ArrowClockwise size={12} /> Refresh</button>
-            </div>
+        {/* ═══════════ MONITORING TAB ═══════════ */}
+        {activeTab === "monitoring" && <MonitoringDashboard />}
 
-            {trendsLoading ? (
-              <div className="bg-white border border-black/10 p-12 text-center text-gray-400 animate-pulse"><Cpu size={32} className="mx-auto mb-2" />Loading trends...</div>
+        {/* ═══════════ TRENDS TAB ═══════════ */}
+        {activeTab === "trends" && (
+          <div className="space-y-4" data-testid="trends-tab">
+            {trendsLoading && !trends ? (
+              <div className="panel"><Loading>Loading trends...</Loading></div>
             ) : !trends || trends.total_incidents === 0 ? (
-              <div className="bg-white border-2 border-dashed border-black/20 p-12 text-center text-gray-400">
-                <TrendUp size={48} className="mx-auto mb-4" />
-                <p className="font-bold">No trend data yet</p>
-                <p className="text-sm">Analyze some tickets or start the simulation to generate data</p>
-              </div>
+              <div className="panel"><Empty icon={TrendUp} title="No trends yet">Analyze some tickets, or choose Start simulation at the top to create sample incidents.</Empty></div>
             ) : (
               <>
-                {/* Volume Over Time */}
-                <div className="bg-white border border-black/10 p-4">
-                  <span className="text-xs font-mono text-gray-400 block mb-4">INCIDENT VOLUME OVER TIME</span>
-                  <ResponsiveContainer width="100%" height={250}>
-                    <AreaChart data={trends.volume_trend}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-                      <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip />
-                      <Area type="monotone" dataKey="count" stroke="#111" fill="#111" fillOpacity={0.1} strokeWidth={2} name="Incidents" />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                <div className="flex items-center justify-between text-sm">
+                  <p className="text-soft">Based on {trends.total_incidents} {trends.total_incidents === 1 ? "incident" : "incidents"} in this session</p>
+                  <button onClick={fetchTrends} className="link"><ArrowClockwise size={14} /> Refresh</button>
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* MTTR Trend */}
-                  <div className="bg-white border border-black/10 p-4">
-                    <span className="text-xs font-mono text-gray-400 block mb-4">MTTR (MEAN TIME TO RESOLUTION)</span>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <Card title="Incidents per day, by priority">
+                    <TrendChart data={trends.priority_trend} legend>
+                      {["P1", "P2", "P3"].map((p) => <Bar key={p} dataKey={p} stackId="1" fill={PRIORITY_COLORS[p]} stroke="#fff" strokeWidth={2} maxBarSize={48} isAnimationActive={false} />)}
+                    </TrendChart>
+                  </Card>
+                  <Card title="Average time to resolve, in minutes">
                     {trends.mttr_trend.length > 0 ? (
-                      <ResponsiveContainer width="100%" height={220}>
-                        <BarChart data={trends.mttr_trend}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-                          <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                          <YAxis unit="m" />
-                          <Tooltip formatter={(v) => [`${v} min`, "MTTR"]} />
-                          <Bar dataKey="mttr" fill="#2563EB" radius={[4, 4, 0, 0]} name="MTTR (min)" />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">No resolved incidents yet</div>
-                    )}
-                  </div>
-
-                  {/* Priority Trend */}
-                  <div className="bg-white border border-black/10 p-4">
-                    <span className="text-xs font-mono text-gray-400 block mb-4">PRIORITY DISTRIBUTION OVER TIME</span>
-                    <ResponsiveContainer width="100%" height={220}>
-                      <AreaChart data={trends.priority_trend}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-                        <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                        <YAxis allowDecimals={false} />
-                        <Tooltip />
-                        <Area type="monotone" dataKey="P1" stackId="1" stroke={PRIORITY_COLORS.P1} fill={PRIORITY_COLORS.P1} fillOpacity={0.6} />
-                        <Area type="monotone" dataKey="P2" stackId="1" stroke={PRIORITY_COLORS.P2} fill={PRIORITY_COLORS.P2} fillOpacity={0.6} />
-                        <Area type="monotone" dataKey="P3" stackId="1" stroke={PRIORITY_COLORS.P3} fill={PRIORITY_COLORS.P3} fillOpacity={0.6} />
-                        <Legend />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
+                      <TrendChart data={trends.mttr_trend} decimals>
+                        <Bar dataKey="mttr" name="Minutes" fill={BRAND} radius={[4, 4, 0, 0]} maxBarSize={48} isAnimationActive={false} />
+                      </TrendChart>
+                    ) : <div className="h-[240px] flex items-center justify-center text-soft text-sm">Nothing resolved yet</div>}
+                  </Card>
                 </div>
-
-                {/* Recurring Patterns */}
-                <div className="bg-white border border-black/10 p-4">
-                  <span className="text-xs font-mono text-gray-400 block mb-4">RECURRING ISSUE PATTERNS</span>
-                  {trends.recurring_patterns.length > 0 ? (
-                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                      {trends.recurring_patterns.map((p, i) => (
-                        <div key={i} className="border border-black/10 p-3 text-center">
-                          <p className="text-2xl font-black">{p.count}</p>
-                          <p className="text-xs font-mono text-gray-500 uppercase mt-1">{p.pattern}</p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-400">No recurring patterns detected yet</p>
-                  )}
-                </div>
+                {trends.recurring_patterns.length > 0
+                  ? <Breakdown title="Words that keep coming back in summaries" total={trends.total_incidents} rows={trends.recurring_patterns.map((p) => ({ label: ["sip", "cpu", "dns"].includes(p.pattern) ? p.pattern.toUpperCase() : p.pattern[0].toUpperCase() + p.pattern.slice(1), value: p.count, color: BRAND }))} />
+                  : <Card title="Words that keep coming back in summaries"><p className="text-sm text-soft">No repeats found yet.</p></Card>}
               </>
             )}
           </div>
         )}
       </main>
 
-      {/* ═══════════ INCIDENT DETAIL MODAL ═══════════ */}
+      {/* ═══════════ INCIDENT SIDE PANEL ═══════════ */}
       {selectedIncident && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" data-testid="incident-detail-modal">
-          <div className="bg-white w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center p-4 border-b sticky top-0 bg-white">
-              <h2 className="font-bold">Incident Details</h2>
-              <button data-testid="close-modal" onClick={() => { setSelectedIncident(null); setEditMode(false); }}><X size={20} /></button>
-            </div>
-            <div className="p-4 space-y-4">
-              <div className="flex gap-2 flex-wrap">
-                <PriorityBadge priority={selectedIncident.priority} />
-                <StatusBadge status={selectedIncident.status} />
-                {selectedIncident.evidence_level && <EvidenceLevel level={selectedIncident.evidence_level} />}
+        <div className="fixed inset-0 bg-ink/50 z-50 flex justify-end" data-testid="incident-detail-modal" role="dialog" aria-modal="true" aria-labelledby="incident-title"
+          onMouseDown={(e) => { if (e.target === e.currentTarget && !editMode) closeIncident(); }}>
+          <div className="bg-white w-full max-w-3xl h-full overflow-y-auto animate-in slide-in-from-right duration-200">
+            <div className="flex justify-between items-center px-4 sm:px-5 py-3 border-b border-line sticky top-0 bg-white z-10">
+              <h2 id="incident-title" className="font-semibold">Incident details</h2>
+              <div className="flex items-center gap-2">
+                {!editMode && <button onClick={() => setEditMode(true)} className="btn-secondary btn-small">Edit</button>}
+                <button data-testid="close-modal" aria-label="Close" autoFocus onClick={closeIncident} className="p-1.5 rounded-lg hover:bg-canvas"><X size={20} /></button>
               </div>
-              
-              {editMode ? (
-                <>
-                  <div>
-                    <label className="text-xs font-mono text-gray-400 block mb-1">SUMMARY</label>
-                    <textarea className="w-full p-2 border text-sm" defaultValue={selectedIncident.summary}
-                      onChange={(e) => setEditData({ ...editData, summary: e.target.value })} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-mono text-gray-400 block mb-1">ROOT CAUSE</label>
-                    <textarea className="w-full p-2 border text-sm" defaultValue={selectedIncident.root_cause}
-                      onChange={(e) => setEditData({ ...editData, root_cause: e.target.value })} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-mono text-gray-400 block mb-1">RESOLUTION STEPS</label>
-                    <textarea className="w-full p-2 border text-sm h-32" defaultValue={selectedIncident.resolution_steps}
-                      onChange={(e) => setEditData({ ...editData, resolution_steps: e.target.value })} />
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={saveIncidentEdit} className="px-4 py-2 bg-black text-white text-sm">Save</button>
-                    <button onClick={() => setEditMode(false)} className="px-4 py-2 border text-sm">Cancel</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div><span className="text-xs font-mono text-gray-400 block mb-1">SUMMARY</span><p>{selectedIncident.summary}</p></div>
-                  {selectedIncident.hypotheses?.length > 0 ? (
-                    <EvidencePanel incident={selectedIncident} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(selectedIncident.id, cause, status)} />
-                  ) : (
-                    <>
-                      <div><span className="text-xs font-mono text-gray-400 block mb-1">ROOT CAUSE</span><p>{selectedIncident.root_cause}</p></div>
-                      <div><span className="text-xs font-mono text-gray-400 block mb-1">RESOLUTION STEPS</span><p className="whitespace-pre-wrap">{selectedIncident.resolution_steps}</p></div>
-                    </>
-                  )}
-                  <SampleNote incident={selectedIncident} />
-                  <PastIncidents items={selectedIncident.similar_incidents} />
-                  <Timeline incident={selectedIncident} />
-                  <Updates url={`${API}/incidents`} incident={selectedIncident} onChange={setSelectedIncident} onCopy={copyToClipboard} />
-                  <PostIncidentReport url={`${API}/incidents`} incident={selectedIncident} onChange={setSelectedIncident} onExport={(report) => exportReportPDF(report, selectedIncident.id)} />
-                  {selectedIncident.key_signals?.length > 0 && (
-                    <div>
-                      <span className="text-xs font-mono text-gray-400 block mb-1">KEY SIGNALS</span>
-                      <div className="flex flex-wrap gap-1">
-                        {selectedIncident.key_signals.map((s, i) => <span key={i} className="px-2 py-0.5 bg-gray-100 text-xs">{s}</span>)}
-                      </div>
-                    </div>
-                  )}
-                  <div className="flex gap-2 pt-4 border-t flex-wrap">
-                    <button onClick={() => setEditMode(true)} className="px-4 py-2 border text-sm">Edit</button>
-                    <button onClick={() => copyToClipboard(selectedIncident.resolution_steps)} className="px-4 py-2 border text-sm flex items-center gap-1"><Copy size={14} /> Copy Resolution</button>
-                    <button data-testid="modal-export-pdf" onClick={() => exportIncidentPDF(selectedIncident)} className="px-4 py-2 border text-sm flex items-center gap-1"><FilePdf size={14} weight="fill" /> Export PDF</button>
-                    {selectedIncident.status !== "RESOLVED" && (
-                      <button onClick={() => updateIncidentStatus(selectedIncident.id, "RESOLVED")} className="px-4 py-2 bg-green-500 text-white text-sm">Resolve</button>
-                    )}
-                  </div>
-                </>
-              )}
             </div>
+            {editMode ? (
+              <div className="p-4 sm:p-5 space-y-4">
+                {[["Summary", "summary", "h-24"], ["Root cause", "root_cause", "h-24"], ["Resolution steps", "resolution_steps", "h-48"]].map(([label, key, height]) => (
+                  <label key={key} className="block text-sm font-semibold">{label}
+                    <textarea className={`field mt-1 font-normal ${height}`} defaultValue={selectedIncident[key]} onChange={(e) => setEditData({ ...editData, [key]: e.target.value })} />
+                  </label>
+                ))}
+                <div className="flex gap-2">
+                  <button onClick={saveIncidentEdit} className="btn-primary">Save changes</button>
+                  <button onClick={() => { setEditMode(false); setEditData({}); }} className="btn-secondary">Cancel</button>
+                </div>
+              </div>
+            ) : <IncidentView key={selectedIncident.id} incident={selectedIncident} exportTestId="modal-export-pdf" {...viewProps} />}
           </div>
         </div>
       )}
 
-      {/* Footer */}
-      <footer className="border-t border-black/10 mt-12 py-4">
-        <div className="max-w-[1800px] mx-auto px-4 flex flex-wrap gap-2 justify-between text-xs font-mono text-gray-500">
-          <span>PROTOTYPE. DO NOT ENTER PERSONAL OR CONFIDENTIAL DATA</span>
-          <span>LLM ON GROQ + RAG + SLA TRACKING</span>
-        </div>
+      <footer className="px-4 sm:px-6 py-5 text-xs text-soft flex flex-wrap gap-x-6 gap-y-1 justify-between">
+        <span>Prototype. Do not enter personal or confidential data.</span>
+        <span>AI model on Groq, runbook search and SLA tracking</span>
       </footer>
     </div>
   );

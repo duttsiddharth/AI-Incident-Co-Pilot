@@ -149,3 +149,19 @@ def test_runbook_matching_on_tickets_not_used_for_tuning():
         first += bool(found) and found[0] in t["topics"]
         flagged += not found and not t["topics"]
     assert first >= 12 and flagged >= 5
+
+
+@pytest.mark.parametrize("written, shown", [
+    ("Agents are Ready (T4) yet none are available (T1, T3).", "Agents are Ready yet none are available."),
+    ("Ticket T1 reports a queue issue.", "Ticket item 1 reports a queue issue."),
+    ("Causes in R1 and T3.", "Causes in Long Queue Times and ticket item 3."),
+    ("T3 shows it. See t1 and T9.", "Ticket item 3 shows it. See t1 and T9."), ("", "")])
+def test_readers_do_not_see_evidence_ids(written, shown):
+    items = [{"id": f"T{n}", "kind": "ticket", "source": "Ticket", "text": "x"} for n in (1, 3, 4)]
+    items.append({"id": "R1", "kind": "runbook", "source": "Long Queue Times (contact_center_issues.md)", "text": "x"})
+    assert evidence.without_ids(written, items) == shown
+
+
+def test_a_word_from_the_ticket_is_not_taken_for_an_id():
+    items = [{"id": "T1", "kind": "ticket", "source": "Ticket", "text": "The T1 line is down"}]
+    assert evidence.without_ids("The T1 line is down (T1)", items) == "The T1 line is down (T1)"

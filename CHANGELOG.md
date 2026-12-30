@@ -2,6 +2,14 @@
 
 All new request and response fields are optional. No earlier field, route or runbook was removed.
 
+## 2.5 New look and a clearer simulation
+- One layout for every screen: side navigation, SD Advisory colours, and the same incident view after an analysis and in the side panel. All tabs, features and addresses are kept.
+- Starting a simulation opens the dashboard and shows its progress on every tab, also after a reload. The first sample incident arrives after 1 to 2 seconds plus the AI's answer, then one every 10 to 20 seconds. Before, each wait was 15 to 45 seconds.
+- Each of the five sample tickets is used once before any repeats.
+- `GET /api/simulate/progress` returns `running`, `created`, `total` and why the last simulation ended. `GET /api/simulate/status` is unchanged.
+- The app's own evidence codes, such as T4, no longer appear in summaries and reasoning.
+- The Monitoring tab says "Sample data" where it used to say "Connected".
+
 ## 2.4 Draft updates and post-incident report
 - `POST /api/incidents/{id}/communications` drafts updates for engineers, managers and users. An AI draft with a number that isn't on record, an unconfirmed cause stated as fact, or a fix that isn't recorded is replaced by a template. Nothing is sent.
 - `GET /api/incidents/{id}/report` returns the report and a list of what is missing.

@@ -98,6 +98,23 @@ def _clean(value) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def without_ids(text: str, evidence: List[dict]) -> str:
+    """Replace the app's own evidence IDs, which mean nothing to a reader. The sources are shown beside the text."""
+    # An ID that is also a word in the evidence, such as a T1 line, is left alone
+    names = {e["id"]: e for e in evidence if not any(re.search(rf"\b{re.escape(e['id'])}\b", x["text"]) for x in evidence)}
+    if not names or not text:
+        return text
+    one = "(?:" + "|".join(re.escape(i) for i in names) + r")\b"
+    text = re.sub(rf"\s*[(\[]{one}(?:(?:\s*,\s*|\s+and\s+|\s*;\s*){one})*[)\]]", "", text)
+
+    def name(match):
+        item = names[match[1]]
+        words = f"ticket item {match[1][1:]}" if item["kind"] == "ticket" else item["source"].split(" (")[0]
+        starts = match.start() == 0 or text[:match.start()].rstrip()[-1:] in (".", "!", "?")
+        return words[0].upper() + words[1:] if starts else words
+    return re.sub(rf"\b(?:(?i:ticket) (?:item )?)?({one})", name, text)
+
+
 def check(data: dict, evidence: List[dict]) -> dict:
     """Return the parts of the AI reply that can be shown, with every pointer checked."""
     known = {e["id"]: e for e in evidence}
@@ -116,7 +133,7 @@ def check(data: dict, evidence: List[dict]) -> dict:
             continue
         ids = valid(h.get("sources"))
         hypotheses.append({
-            "id": f"H{len(hypotheses) + 1}", "cause": cause, "reasoning": _clean(h.get("reasoning")),
+            "id": f"H{len(hypotheses) + 1}", "cause": cause, "reasoning": without_ids(_clean(h.get("reasoning")), evidence),
             "sources": ids, "evidence_level": evidence_level(ids, known),
             "missing_evidence": [m.strip() for m in _list(h.get("missing_evidence")) if _clean(m)][:5],
             "status": "POSSIBLE",

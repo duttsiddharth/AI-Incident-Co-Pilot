@@ -7,12 +7,18 @@ module.exports = {
   ],
   theme: {
   	extend: {
+  		fontFamily: { mono: ['"IBM Plex Mono"', 'Menlo', 'Consolas', 'monospace'] },
   		borderRadius: {
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		colors: {
+  			ink: 'var(--ink)',
+  			soft: 'var(--ink-soft)',
+  			line: 'var(--line)',
+  			canvas: 'var(--canvas)',
+  			brand: { DEFAULT: 'var(--brand)', dark: 'var(--brand-dark)', tint: 'var(--brand-tint)', line: 'var(--brand-line)' },
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {

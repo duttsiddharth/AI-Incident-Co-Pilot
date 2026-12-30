@@ -1,4 +1,5 @@
 {
+  "superseded": "The app moved to a new look in 2.5. The colours and shared styles are in frontend/src/index.css and frontend/src/components/kit.jsx. The rest of this file describes the first version.",
   "theme_and_archetype": {
     "theme": "light",
     "archetype": "Archetype 4 (Swiss & High-Contrast)",
