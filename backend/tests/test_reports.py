@@ -61,6 +61,26 @@ def test_careful_wording_is_kept(app, monkeypatch, fine):
     run(steps)
 
 
+@pytest.mark.parametrize("ending", [
+    "Next update: 11:00 AM EST.", "Next update: 11 a.m. EST", "\nThe next update will be at 11:30.", "Our next update is in 30 minutes.", ""])
+def test_an_update_time_made_up_by_the_ai_is_left_for_a_person(ending):
+    draft = reports.with_open_update_time(f"Calls may drop. We are looking into it. {ending}", {"status": "OPEN"})
+    assert draft == "Calls may drop. We are looking into it. Next update: [add time]"
+    assert reports.with_open_update_time(f"Calls work again. {ending}", {"status": "RESOLVED"}) == "Calls work again."
+
+
+def test_a_time_elsewhere_in_a_draft_is_still_refused(app, monkeypatch):
+    replies(monkeypatch, json.dumps(P1))
+    bad = "We will share the next update at 11:45 today. Calls may drop until the ports are checked by the team."
+    drafting(monkeypatch, {"technical": bad, "leadership": OK, "users": OK})
+
+    async def steps(client):
+        made = (await analyze(client)).json()
+        drafts = (await client.post(f"/api/incidents/{made['id']}/communications", headers=ALICE)).json()
+        assert drafts["technical"]["written_by"] == "TEMPLATE"
+    run(steps)
+
+
 def test_drafts_work_without_the_ai_and_stay_private(app, monkeypatch):
     replies(monkeypatch, json.dumps(P1))
     drafting(monkeypatch, RuntimeError("down"))

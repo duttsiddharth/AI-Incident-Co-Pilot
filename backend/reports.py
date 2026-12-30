@@ -24,7 +24,7 @@ Reply with JSON only: {"technical": "...", "leadership": "...", "users": "..."}
 
 Rules: under 90 words each, plain sentences, only facts in the record. If cause_confirmed is false, call the cause possible.
 Don't say who is working on it, what has been done, or when it will be fixed, unless the record says so.
-End each with "Next update: [add time]"."""
+Don't mention the next update. The app adds that line for a person to fill in."""
 
 STATUS_EVENTS = {"OPEN": "Incident opened in this app", "IN_PROGRESS": "Work started", "RESOLVED": "Marked as resolved"}
 STATUS = {"OPEN": "being looked into", "IN_PROGRESS": "being worked on", "RESOLVED": "resolved"}
@@ -114,6 +114,16 @@ def problem_with(draft: str, inc: dict) -> Optional[str]:
     return None
 
 
+# A closing "next update" sentence. The AI can't know that time, and it often makes one up
+NEXT_UPDATE = re.compile(r"(?:^|(?<=[.!?\n]))\s*(?:(?:the|our|your) )?next update\b.{0,80}\Z", re.I | re.S)
+
+
+def with_open_update_time(draft: str, inc: dict) -> str:
+    """Drop the AI's own closing "next update" and leave the time for a person to add."""
+    draft = NEXT_UPDATE.sub("", draft.strip()).strip()
+    return draft if not draft or inc.get("status") == "RESOLVED" else f"{draft} Next update: [add time]"
+
+
 def choose_drafts(reply: Optional[str], inc: dict) -> dict:
     """Use each AI draft that passes the checks, and the template for the others."""
     drafts, plain = {}, templates(inc)
@@ -123,7 +133,7 @@ def choose_drafts(reply: Optional[str], inc: dict) -> dict:
         data = {}
     for name in AUDIENCES:
         text = data.get(name) if isinstance(data, dict) else None
-        text = text.strip() if isinstance(text, str) else ""
+        text = with_open_update_time(text, inc) if isinstance(text, str) else ""
         usable = text and problem_with(text, inc) is None
         drafts[name] = {"text": text if usable else plain[name], "written_by": "AI" if usable else "TEMPLATE"}
     return drafts
