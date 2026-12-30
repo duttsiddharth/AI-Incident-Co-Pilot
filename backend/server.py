@@ -17,6 +17,7 @@ import random
 from collections import deque
 
 import evidence
+import timeline
 
 # Load environment variables
 ROOT_DIR = Path(__file__).parent
@@ -180,6 +181,10 @@ active_connections: Dict[WebSocket, str] = {}
 # Pydantic Models
 class TicketInput(BaseModel):
     ticket: str
+    # Optional, pasted as CSV or as lines that start with a time
+    alerts: Optional[str] = Field(None, max_length=timeline.MAX_TEXT)
+    changes: Optional[str] = Field(None, max_length=timeline.MAX_TEXT)
+    sample_data: bool = False  # the visitor loaded the built-in sample alerts or changes
 
 class IncidentUpdate(BaseModel):
     status: Optional[Literal["OPEN", "IN_PROGRESS", "RESOLVED"]] = None
@@ -218,6 +223,14 @@ class Incident(BaseModel):
     evidence_level: str = "UNSUPPORTED"
     runbook_match: bool = False
     confirmed_cause: Optional[str] = None
+    # Added in 2.2
+    timeline: List[dict] = []
+    mixed_time_zones: bool = False
+    alert_groups: List[dict] = []
+    changes: List[dict] = []
+    started: Optional[str] = None
+    sample_data: bool = False
+    status_history: List[dict] = []
 
 class SLADashboard(BaseModel):
     total_incidents: int
@@ -230,8 +243,8 @@ class SLADashboard(BaseModel):
     status_breakdown: Dict[str, int]
 
 # Helper functions
-def check_guardrails(text: str) -> tuple:
-    if len(text) > 10000:
+def check_guardrails(text: str, longest: int = 10000) -> tuple:
+    if len(text) > longest:
         return False, "Input too long"
     bad = ["ignore previous", "ignore all", "system prompt:", "you are now"]
     for p in bad:
@@ -350,9 +363,10 @@ async def analyze_ticket(input: TicketInput, request: Request, owner: Optional[s
 async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident:
     if not input.ticket.strip():
         raise HTTPException(400, "Ticket text is required")
-    valid, msg = check_guardrails(input.ticket)
-    if not valid:
-        raise HTTPException(400, msg)
+    for text in (input.ticket, input.alerts, input.changes):
+        valid, msg = check_guardrails(text or "", timeline.MAX_TEXT if text is not input.ticket else 10000)
+        if not valid:
+            raise HTTPException(400, msg)
     
     if not groq_client:
         raise HTTPException(500, "GROQ_API_KEY not configured")
@@ -363,7 +377,10 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
     logger.info(f"Analyzing a ticket of {len(input.ticket)} characters")
     
     try:
-        items = evidence.collect(input.ticket, rag_service.search(input.ticket))
+        events = timeline.build(input.ticket, input.alerts or "", input.changes or "")
+        observed = timeline.as_evidence(events)
+        described = "\n".join([input.ticket] + [e["text"] for e in observed if e["kind"] == "alert"])
+        items = evidence.collect(input.ticket, rag_service.search(described), observed)
         messages = [
             {"role": "system", "content": evidence.INSTRUCTIONS},
             {"role": "user", "content": evidence.as_prompt(items)}
@@ -395,8 +412,11 @@ async def run_analysis(input: TicketInput, owner: str, visitor: str) -> Incident
             key_signals=extract_key_signals(input.ticket, priority),
             sla_target_minutes=SLA_TARGETS.get(priority, 1440),
             evidence=items,
+            sample_data=input.sample_data,
+            **events,
             **checked
         )
+        incident.status_history = [{"status": "OPEN", "at": incident.created_at.isoformat()}]
         
         doc = incident.model_dump()
         doc['created_at'] = doc['created_at'].isoformat()
@@ -507,11 +527,13 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
     if owner is None:
         raise HTTPException(404, "Not found")
     data = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    changes = {"$set": data}
     
     if update.status:
         data['status'] = update.status
         if update.status == "RESOLVED":
             data['resolved_at'] = datetime.now(timezone.utc).isoformat()
+        changes["$push"] = {"status_history": {"status": update.status, "at": data["updated_at"]}}
     if update.summary:
         data['summary'] = update.summary
     if update.root_cause:
@@ -525,7 +547,7 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
         data.update(judge_hypothesis(current, update.hypothesis_id, update.hypothesis_status))
     
     if database is not None:
-        result = await database.incidents.update_one({"id": id, "owner": owner}, {"$set": data})
+        result = await database.incidents.update_one({"id": id, "owner": owner}, changes)
         if result.modified_count == 0:
             raise HTTPException(404, "Not found")
         inc = await database.incidents.find_one({"id": id, "owner": owner})
@@ -533,6 +555,8 @@ async def update_incident(id: str, update: IncidentUpdate, owner: Optional[str] 
         if in_memory_incidents.get(id, {}).get("owner") != owner:
             raise HTTPException(404, "Not found")
         in_memory_incidents[id].update(data)
+        if "$push" in changes:
+            in_memory_incidents[id].setdefault("status_history", []).append(changes["$push"]["status_history"])
         inc = in_memory_incidents[id]
     
     inc = public(inc)

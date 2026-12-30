@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import MonitoringDashboard from './components/ui/MonitoringDashboard';
 import EvidencePanel, { EvidenceLevel, editedCause, editedSteps, levelLabel, levelNote } from "./components/incident/EvidencePanel";
+import ExtraInputs, { EMPTY_EXTRAS } from "./components/incident/ExtraInputs";
+import Timeline, { SampleNote, changeTiming, showTime } from "./components/incident/Timeline";
 import "./App.css";
 import axios from "axios";
 import { 
@@ -148,6 +150,7 @@ const exportIncidentPDF = (inc) => {
     y += 4;
   };
 
+  if (inc.sample_data) addSection("NOTE", "This report uses made-up sample alerts or changes, not data from a real system.");
   addSection("PRIORITY", `${inc.priority} | SLA Target: ${inc.sla_target_minutes} min | SLA Breached: ${inc.sla_breached ? "YES" : "NO"}`);
   const source = (id) => inc.evidence?.find((e) => e.id === id);
   const sources = (ids) => ids?.length ? ids.map((id) => source(id)?.kind === "ticket" ? `Ticket item ${id.slice(1)}` : source(id)?.source).join("; ") : "none found";
@@ -169,6 +172,8 @@ const exportIncidentPDF = (inc) => {
   addSection("RESOLUTION STEPS", inc.recommendations?.length && !editedSteps(inc)
     ? inc.recommendations.map((r, i) => `${i + 1}. ${r.action}${r.changes_service ? " [changes a service, get approval first]" : ""}\nSources: ${r.sources.length ? sources(r.sources) : "general advice"}`).join("\n")
     : inc.resolution_steps);
+  if (inc.timeline?.length) addSection("TIMELINE", inc.timeline.map((e) => `${showTime(e.time)}  ${e.kind}: ${e.component ? `${e.component}: ` : ""}${e.text}`).join("\n"));
+  if (inc.changes?.length) addSection("RECENT CHANGES (ORDER IN TIME IS NOT PROOF OF CAUSE)", inc.changes.map((c) => `- ${c.ref} ${c.component}: ${c.text}. ${changeTiming(c)}`).join("\n"));
   if (inc.bridge_update && inc.bridge_update !== "N/A") addSection("BRIDGE UPDATE", inc.bridge_update);
   if (inc.key_signals?.length) addSection("KEY SIGNALS", inc.key_signals.join(", ").replaceAll("→", "-"));
   addSection("CREATED", inc.created_at);
@@ -204,6 +209,7 @@ const formatDate = (iso) => {
 function App() {
   const [activeTab, setActiveTab] = useState("analyze");
   const [ticketText, setTicketText] = useState("");
+  const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [loadingText, setLoadingText] = useState("");
@@ -307,11 +313,11 @@ function App() {
     setIsAnalyzing(true);
     setResult(null);
     try {
-      const response = await axios.post(`${API}/analyze`, { ticket: ticketText });
+      const response = await axios.post(`${API}/analyze`, { ticket: ticketText, ...extras });
       setResult(response.data);
       toast.success("Analysis complete");
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Analysis failed");
+      toast.error(typeof error.response?.data?.detail === "string" ? error.response.data.detail : "Analysis failed");
     } finally {
       setIsAnalyzing(false);
     }
@@ -334,10 +340,10 @@ function App() {
 
   const updateIncidentStatus = async (id, status) => {
     try {
-      await axios.patch(`${API}/incidents/${id}`, { status });
+      const { data } = await axios.patch(`${API}/incidents/${id}`, { status });
       toast.success(`Incident ${status.toLowerCase()}`);
       fetchDashboard();
-      if (selectedIncident?.id === id) setSelectedIncident({ ...selectedIncident, status });
+      if (selectedIncident?.id === id) setSelectedIncident(data);
     } catch (error) {
       toast.error("Update failed");
     }
@@ -439,6 +445,7 @@ function App() {
                   onChange={(e) => setTicketText(e.target.value)}
                   disabled={isAnalyzing}
                 />
+                <ExtraInputs value={extras} onChange={setExtras} disabled={isAnalyzing} />
                 <button
                   data-testid="analyze-button"
                   onClick={handleAnalyze}
@@ -484,6 +491,8 @@ function App() {
                     </div>
                   </div>
 
+                  <SampleNote incident={result} />
+
                   {result.key_signals?.length > 0 && (
                     <div className="bg-white border border-black/10 p-4">
                       <span className="text-xs font-mono text-gray-400 block mb-2">KEY SIGNALS DETECTED</span>
@@ -501,6 +510,7 @@ function App() {
                   </div>
 
                   <EvidencePanel incident={result} onCopy={copyToClipboard} onJudge={(cause, status) => judgeCause(result.id, cause, status)} />
+                  <Timeline incident={result} />
 
                   {result.priority === "P1" && result.bridge_update !== "N/A" && (
                     <div className="bg-black text-white p-4">
@@ -932,6 +942,8 @@ function App() {
                       <div><span className="text-xs font-mono text-gray-400 block mb-1">RESOLUTION STEPS</span><p className="whitespace-pre-wrap">{selectedIncident.resolution_steps}</p></div>
                     </>
                   )}
+                  <SampleNote incident={selectedIncident} />
+                  <Timeline incident={selectedIncident} />
                   {selectedIncident.key_signals?.length > 0 && (
                     <div>
                       <span className="text-xs font-mono text-gray-400 block mb-1">KEY SIGNALS</span>

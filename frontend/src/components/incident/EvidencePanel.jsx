@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Copy } from "@phosphor-icons/react";
 
 const LEVELS = {
-  STRONG: { label: "Strong evidence", note: "Live alerts, the ticket and guidance agree", style: "bg-green-100 text-green-800" },
-  SUPPORTED: { label: "Supported", note: "Seen in this incident and backed by guidance", style: "bg-blue-100 text-blue-800" },
+  STRONG: { label: "Strong evidence", note: "Three or more kinds of evidence, including alerts", style: "bg-green-100 text-green-800" },
+  SUPPORTED: { label: "Supported", note: "Two kinds of evidence, including this incident", style: "bg-blue-100 text-blue-800" },
   LIMITED: { label: "Limited evidence", note: "Only one kind of evidence", style: "bg-amber-100 text-amber-800" },
   UNSUPPORTED: { label: "Unsupported", note: "No source found", style: "bg-red-100 text-red-800" },
 };

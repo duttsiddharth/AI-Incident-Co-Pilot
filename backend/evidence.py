@@ -42,6 +42,7 @@ Reply with JSON only, with these fields:
 - priority: P1=Critical outage (100+ users/total down), P2=Degraded service (10-100 users), P3=Minor issue (<10 users).
 - fact_ids: IDs of the ticket or alert items that state what was observed. Not runbook items.
 - impact: for users, service and business, the ID of the item that states it, or null if no item does.
+- A change item only shows that something changed before the incident. That order alone is not proof, so say what would confirm it.
 - hypotheses: 1 to 3 possible causes, most likely first. Each has cause, reasoning (one or two sentences), \
 sources (only items that support this cause) and missing_evidence (what to check to confirm or rule it out). \
 These are possibilities. Never say a cause is certain or confirmed.
@@ -67,9 +68,11 @@ def ticket_items(ticket: str) -> List[str]:
     return items
 
 
-def collect(ticket: str, topics: List[dict]) -> List[dict]:
+def collect(ticket: str, topics: List[dict], observed: Optional[List[dict]] = None) -> List[dict]:
+    """Number the ticket and runbook items, and add any alerts and changes that already have IDs."""
     evidence = [{"id": f"T{n}", "kind": "ticket", "source": "Ticket", "text": text}
                 for n, text in enumerate(ticket_items(ticket), 1)]
+    evidence += observed or []
     evidence += [{"id": f"R{n}", "kind": "runbook", "source": f"{t['title']} ({t['source']})", "text": t["text"]}
                  for n, t in enumerate(topics, 1)]
     return evidence
