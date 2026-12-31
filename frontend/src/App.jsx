@@ -10,7 +10,7 @@ import { changeTiming, showTime } from "./components/incident/Timeline";
 import axios from "axios";
 import {
   ArrowClockwise, CaretLeft, CaretRight, ChartBar, ChartLine, Clipboard, ClipboardText, Clock, ClockCounterClockwise,
-  FilePdf, FileText, MagnifyingGlass, Play, Pulse, ShieldCheck, SquaresFour, Stop, Ticket, Timer, TrendUp, UserCheck, WarningCircle, X,
+  FilePdf, FileText, MagnifyingGlass, Play, Pulse, SquaresFour, Stop, Ticket, Timer, TrendUp, UserCheck, WarningCircle, X,
 } from "@phosphor-icons/react";
 import { Toaster, toast } from "sonner";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -463,7 +463,7 @@ function App() {
 
       {/* A narrow menu on the left of a wide screen, along the bottom of a phone */}
       <aside className="hidden lg:flex fixed inset-y-0 left-0 w-20 bg-ink text-white justify-center z-30" aria-hidden="true">
-        <span className="mt-3 w-9 h-9 rounded-lg bg-brand flex items-center justify-center shrink-0"><ShieldCheck size={20} weight="bold" /></span>
+        <img src="/logo-icon.svg" alt="" width="36" height="36" className="mt-3 w-9 h-9 shrink-0" />
       </aside>
 
       <nav data-testid="nav-tabs" aria-label="Main"
@@ -480,7 +480,7 @@ function App() {
       <header className="sticky top-0 z-20 bg-white border-b border-line">
         <div className="lg:h-[60px] px-4 sm:px-6 py-3 lg:py-0 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs text-soft">AI Incident Co-Pilot</p>
+            <img src="/logo.svg" alt="AI Incident Co-Pilot" width="194" height="22" className="block mb-0.5" />
             <div className="flex items-center gap-2 leading-tight"><h1 className="text-lg font-semibold leading-tight">{tab.label}</h1><span className="lg:hidden chip bg-amber-100 text-amber-900">Prototype</span>
               <span className="hidden xl:inline text-sm font-normal text-soft truncate">{tab.about}</span></div>
           </div>
