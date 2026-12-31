@@ -73,7 +73,7 @@ USER REPORTS: "Customer keeps saying hello but I can't hear them"`
 
 const PRIORITY_COLORS = { P1: "#B91C1C", P2: "#D97706", P3: "#2563EB" };
 const STATUS_COLORS = { OPEN: "#B91C1C", IN_PROGRESS: "#D97706", RESOLVED: "#15803D" };
-const BRAND = "#2348E8";
+const BRAND = "#2563EB";
 
 const TABS = [
   { id: "analyze", label: "Analyze", icon: ClipboardText, about: "Turn a ticket into possible causes, steps and updates, each with its source." },
@@ -204,15 +204,15 @@ const Breakdown = ({ title, rows, total }) => (
   </Card>
 );
 
-const TICK = { fontSize: 12, fill: "#4A587E" };
+const TICK = { fontSize: 12, fill: "#475569" };
 const TrendChart = ({ data, legend, decimals, children }) => (
   <ResponsiveContainer width="100%" height={240}>
     <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
-      <CartesianGrid vertical={false} stroke="#DFE5F1" />
-      <XAxis dataKey="date" tick={TICK} tickLine={false} axisLine={{ stroke: "#DFE5F1" }} />
+      <CartesianGrid vertical={false} stroke="#E2E8F0" />
+      <XAxis dataKey="date" tick={TICK} tickLine={false} axisLine={{ stroke: "#E2E8F0" }} />
       <YAxis allowDecimals={Boolean(decimals)} tick={TICK} tickLine={false} axisLine={false} />
-      <Tooltip cursor={{ fill: "#E9EFFF" }} contentStyle={{ borderRadius: 8, borderColor: "#DFE5F1", fontSize: 13 }} labelStyle={{ color: "#0F1F47" }} />
-      {legend && <Legend iconType="circle" iconSize={8} formatter={(v) => <span style={{ color: "#4A587E", fontSize: 13 }}>{v}</span>} />}
+      <Tooltip cursor={{ fill: "#EFF6FF" }} contentStyle={{ borderRadius: 8, borderColor: "#E2E8F0", fontSize: 13 }} labelStyle={{ color: "#101C35" }} />
+      {legend && <Legend iconType="circle" iconSize={8} formatter={(v) => <span style={{ color: "#475569", fontSize: 13 }}>{v}</span>} />}
       {children}
     </BarChart>
   </ResponsiveContainer>
@@ -471,7 +471,7 @@ function App() {
         {TABS.map(({ id, label, icon: Icon }) => (
           <button key={id} data-testid={`tab-${id}`} onClick={() => setActiveTab(id)} aria-current={activeTab === id ? "page" : undefined}
             className={`flex-1 lg:flex-none flex flex-col items-center gap-1 px-1 py-2 lg:rounded-lg text-[11px] font-medium transition-colors -outline-offset-2 ${
-              activeTab === id ? "text-brand lg:text-white lg:bg-white/10" : "text-soft lg:text-[#B9CBF3] lg:hover:bg-white/5 lg:hover:text-white"}`}>
+              activeTab === id ? "text-brand lg:text-white lg:bg-white/10" : "text-soft lg:text-[#BFDBFE] lg:hover:bg-white/5 lg:hover:text-white"}`}>
             <Icon size={20} weight={activeTab === id ? "fill" : "regular"} /> {label}
           </button>
         ))}

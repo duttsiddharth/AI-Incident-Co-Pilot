@@ -5,35 +5,35 @@
 @layer base {
     :root {
         /* SD Advisory colours, shared with the website */
-        --ink: #0F1F47;
-        --ink-soft: #4A587E;
-        --line: #DFE5F1;
-        --canvas: #F4F6FB;
-        --brand: #2348E8;
-        --brand-dark: #1B38B8;
-        --brand-tint: #E9EFFF;
-        --brand-line: #B9CBF3;
+        --ink: #101C35;
+        --ink-soft: #475569;
+        --line: #E2E8F0;
+        --canvas: #F8FAFC;
+        --brand: #2563EB;
+        --brand-dark: #1D4ED8;
+        --brand-tint: #EFF6FF;
+        --brand-line: #BFDBFE;
 
         /* The same colours for the shared components in components/ui */
-        --background: 223 47% 97%;
-        --foreground: 223 65% 17%;
+        --background: 210 40% 98%;
+        --foreground: 221 54% 14%;
         --card: 0 0% 100%;
-        --card-foreground: 223 65% 17%;
+        --card-foreground: 221 54% 14%;
         --popover: 0 0% 100%;
-        --popover-foreground: 223 65% 17%;
-        --primary: 229 81% 52%;
+        --popover-foreground: 221 54% 14%;
+        --primary: 221 83% 53%;
         --primary-foreground: 0 0% 100%;
-        --secondary: 224 100% 96%;
-        --secondary-foreground: 223 65% 17%;
-        --muted: 223 47% 97%;
-        --muted-foreground: 224 26% 39%;
-        --accent: 224 100% 96%;
-        --accent-foreground: 223 65% 17%;
+        --secondary: 214 100% 97%;
+        --secondary-foreground: 221 54% 14%;
+        --muted: 210 40% 98%;
+        --muted-foreground: 215 19% 35%;
+        --accent: 214 100% 97%;
+        --accent-foreground: 221 54% 14%;
         --destructive: 0 74% 42%;
         --destructive-foreground: 0 0% 100%;
-        --border: 220 39% 91%;
-        --input: 220 39% 91%;
-        --ring: 229 81% 52%;
+        --border: 214 32% 91%;
+        --input: 214 32% 91%;
+        --ring: 221 83% 53%;
         --radius: 0.625rem;
     }
 
@@ -43,7 +43,7 @@
 
     body {
         @apply m-0 bg-canvas text-ink antialiased;
-        font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     }
 
     :focus-visible {
@@ -98,7 +98,7 @@
     }
 
     .incident-head {
-        background: linear-gradient(100deg, #0F1F47 0%, #1A327C 60%, #2348E8 130%);
+        background: linear-gradient(100deg, #101C35 0%, #1B3A6B 60%, #2563EB 130%);
     }
 
     .link {

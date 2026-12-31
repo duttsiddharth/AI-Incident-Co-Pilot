@@ -9,18 +9,18 @@ const C = {
   splunkGreen: "#3F7D1A",
   splunkOrange: "#A85A00",
   splunkRed: "#B91C1C",
-  splunkGray: "#4A587E",
-  splunkBg: "#F4F6FB",
+  splunkGray: "#475569",
+  splunkBg: "#F8FAFC",
   splunkPanel: "#FFFFFF",
-  splunkBorder: "#DFE5F1",
+  splunkBorder: "#E2E8F0",
   dtPurple: "#1D6FD1",
-  dtDeep: "#F4F6FB",
+  dtDeep: "#F8FAFC",
   dtPanel: "#FFFFFF",
-  dtBorder: "#DFE5F1",
+  dtBorder: "#E2E8F0",
   dtGreen: "#0B7A4B",
   dtAmber: "#A85A00",
   dtRed: "#B91C1C",
-  dtText: "#0F1F47",
+  dtText: "#101C35",
 };
 
 // ── Demo data generators ────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ function HealthBar({ pct }) {
   const color = pct >= 90 ? C.dtGreen : pct >= 70 ? C.dtAmber : C.dtRed;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <div style={{ flex: 1, height: 6, background: "#DFE5F1", borderRadius: 3 }}>
+      <div style={{ flex: 1, height: 6, background: "#E2E8F0", borderRadius: 3 }}>
         <div style={{ width: `${pct}%`, height: "100%", background: color, borderRadius: 3, transition: "width 0.4s" }} />
       </div>
       <span style={{ fontSize: 12, color, minWidth: 32 }}>{pct}%</span>
@@ -96,12 +96,12 @@ function HealthBar({ pct }) {
 function Tile({ label, value, sub, accent }) {
   return (
     <div style={{
-      background: "#FFFFFF", border: `1px solid #DFE5F1`,
+      background: "#FFFFFF", border: `1px solid #E2E8F0`,
       borderRadius: 8, padding: "14px 18px", flex: 1, minWidth: 120,
     }}>
-      <div style={{ fontSize: 12, color: "#4A587E", marginBottom: 4, letterSpacing: 0 }}>{label}</div>
-      <div style={{ fontSize: 24, fontWeight: 600, color: accent || "#0F1F47" }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: "#4A587E", marginTop: 2 }}>{sub}</div>}
+      <div style={{ fontSize: 12, color: "#475569", marginBottom: 4, letterSpacing: 0 }}>{label}</div>
+      <div style={{ fontSize: 24, fontWeight: 600, color: accent || "#101C35" }}>{value}</div>
+      {sub && <div style={{ fontSize: 11, color: "#475569", marginTop: 2 }}>{sub}</div>}
     </div>
   );
 }
@@ -115,14 +115,14 @@ function SplunkDashboard() {
   const [activeSearch, setActiveSearch] = useState(null);
 
   return (
-    <div style={{ background: C.splunkBg, borderRadius: 10, overflow: "hidden", border: "1px solid #DFE5F1" }}>
+    <div style={{ background: C.splunkBg, borderRadius: 10, overflow: "hidden", border: "1px solid #E2E8F0" }}>
       {/* Header bar */}
       <div style={{
         background: C.splunkPanel, borderBottom: `1px solid ${C.splunkBorder}`,
         padding: "10px 18px", display: "flex", alignItems: "center", gap: 12,
       }}>
         <SplunkLogo />
-        <span style={{ fontSize: 13, color: "#0F1F47", fontWeight: 600 }}>Splunk Enterprise · ITSI</span>
+        <span style={{ fontSize: 13, color: "#101C35", fontWeight: 600 }}>Splunk Enterprise · ITSI</span>
         <span style={{ marginLeft: "auto", fontSize: 11, color: C.splunkGray }}>Example layout</span>
         <span style={{
           background: "#FEF3C7", color: "#78350F", fontSize: 11, padding: "3px 10px",
@@ -147,7 +147,7 @@ function SplunkDashboard() {
           <Panel title="Events per second (last 20 min)" bg={C.splunkPanel} border={C.splunkBorder}>
             <ResponsiveContainer width="100%" height={140}>
               <AreaChart data={epsData} margin={{ top: 4, right: 4, bottom: 0, left: -10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#DFE5F1" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="t" tick={{ fill: C.splunkGray, fontSize: 10 }} tickLine={false} interval={4} />
                 <YAxis tick={{ fill: C.splunkGray, fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip contentStyle={{ background: C.splunkPanel, border: `1px solid ${C.splunkBorder}`, fontSize: 12 }} />
@@ -159,7 +159,7 @@ function SplunkDashboard() {
           <Panel title="Error events (last 20 min)" bg={C.splunkPanel} border={C.splunkBorder}>
             <ResponsiveContainer width="100%" height={140}>
               <BarChart data={errData} margin={{ top: 4, right: 4, bottom: 0, left: -10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#DFE5F1" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="t" tick={{ fill: C.splunkGray, fontSize: 10 }} tickLine={false} interval={4} />
                 <YAxis tick={{ fill: C.splunkGray, fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip contentStyle={{ background: C.splunkPanel, border: `1px solid ${C.splunkBorder}`, fontSize: 12 }} />
@@ -182,9 +182,9 @@ function SplunkDashboard() {
             <tbody>
               {splunkSearches.map((s, i) => (
                 <tr key={i} style={{ borderBottom: `1px solid ${C.splunkBorder}22` }}
-                  onMouseEnter={e => e.currentTarget.style.background = "#F4F6FB"}
+                  onMouseEnter={e => e.currentTarget.style.background = "#F8FAFC"}
                   onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
-                  <td style={{ padding: "8px 10px", color: "#0F1F47", fontFamily: "monospace", fontSize: 11 }}>{s.search}</td>
+                  <td style={{ padding: "8px 10px", color: "#101C35", fontFamily: "monospace", fontSize: 11 }}>{s.search}</td>
                   <td style={{ padding: "8px 10px", color: C.splunkGreen }}>{s.events.toLocaleString()}</td>
                   <td style={{ padding: "8px 10px", color: C.splunkGray }}>{s.dur}</td>
                   <td style={{ padding: "8px 10px" }}>
@@ -207,12 +207,12 @@ function SplunkDashboard() {
             {splunkAlerts.map((a, i) => (
               <div key={i} style={{
                 display: "flex", alignItems: "center", gap: 12,
-                background: "#F4F6FB", borderRadius: 6, padding: "10px 14px",
+                background: "#F8FAFC", borderRadius: 6, padding: "10px 14px",
                 border: `1px solid ${C.splunkBorder}`,
               }}>
                 <SevDot sev={a.severity} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 13, color: "#0F1F47" }}>{a.name}</div>
+                  <div style={{ fontSize: 13, color: "#101C35" }}>{a.name}</div>
                   <div style={{ fontSize: 11, color: C.splunkGray }}>{a.time} · {a.count} occurrence{a.count > 1 ? "s" : ""}</div>
                 </div>
                 <SevBadge level={a.severity} />
@@ -224,7 +224,7 @@ function SplunkDashboard() {
         {/* Modal overlay for "Run" */}
         {activeSearch && (
           <div style={{
-            position: "fixed", inset: 0, background: "#0F1F4780", zIndex: 9999,
+            position: "fixed", inset: 0, background: "#101C3580", zIndex: 9999,
             display: "flex", alignItems: "center", justifyContent: "center",
           }} onClick={() => setActiveSearch(null)}>
             <div style={{
@@ -234,14 +234,14 @@ function SplunkDashboard() {
               <div style={{ fontSize: 13, color: C.splunkGray, marginBottom: 10 }}>Sample search, not run on a real system</div>
               <div style={{
                 fontFamily: "monospace", fontSize: 12, color: C.splunkGreen,
-                background: "#F4F6FB", padding: "12px 14px", borderRadius: 6,
+                background: "#F8FAFC", padding: "12px 14px", borderRadius: 6,
                 marginBottom: 16, wordBreak: "break-all",
               }}>{activeSearch.search}</div>
               <div style={{ display: "flex", gap: 20 }}>
                 <div><div style={{ fontSize: 11, color: C.splunkGray }}>Events matched</div>
                   <div style={{ fontSize: 22, fontWeight: 700, color: C.splunkGreen }}>{activeSearch.events.toLocaleString()}</div></div>
                 <div><div style={{ fontSize: 11, color: C.splunkGray }}>Search time</div>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: "#0F1F47" }}>{activeSearch.dur}</div></div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: "#101C35" }}>{activeSearch.dur}</div></div>
               </div>
               <button onClick={() => setActiveSearch(null)} style={{
                 marginTop: 16, background: "transparent", border: `1px solid ${C.splunkBorder}`,
@@ -269,7 +269,7 @@ function SplunkNav() {
         <button key={t} onClick={() => setActive(t)} style={{
           background: active === t ? C.splunkBg : "transparent",
           border: "none", borderBottom: active === t ? `2px solid ${C.splunkGreen}` : "2px solid transparent",
-          color: active === t ? "#0F1F47" : C.splunkGray,
+          color: active === t ? "#101C35" : C.splunkGray,
           padding: "8px 14px", fontSize: 12, cursor: "pointer", fontWeight: active === t ? 600 : 400,
         }}>{t}</button>
       ))}
@@ -295,15 +295,15 @@ function DynatraceDashboard() {
   const [throughput] = useState(() => genTimeSeries(20, 1200, 300));
 
   return (
-    <div style={{ background: C.dtDeep, borderRadius: 10, overflow: "hidden", border: "1px solid #DFE5F1" }}>
+    <div style={{ background: C.dtDeep, borderRadius: 10, overflow: "hidden", border: "1px solid #E2E8F0" }}>
       {/* Header */}
       <div style={{
         background: C.dtPanel, borderBottom: `1px solid ${C.dtBorder}`,
         padding: "10px 18px", display: "flex", alignItems: "center", gap: 12,
       }}>
         <DynatraceLogo />
-        <span style={{ fontSize: 13, color: "#0F1F47", fontWeight: 600 }}>Dynatrace · Smartscape</span>
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "#4A587E" }}>Example layout</span>
+        <span style={{ fontSize: 13, color: "#101C35", fontWeight: 600 }}>Dynatrace · Smartscape</span>
+        <span style={{ marginLeft: "auto", fontSize: 11, color: "#475569" }}>Example layout</span>
         <span style={{
           background: "#FEF3C7", color: "#78350F", fontSize: 11, padding: "3px 10px",
           borderRadius: 20, border: "1px solid #FCD34D",
@@ -330,12 +330,12 @@ function DynatraceDashboard() {
                 display: "flex", alignItems: "center", gap: 12,
                 background: p.status === "OPEN" ? "#FFFFFF" : "#FFFFFF",
                 borderRadius: 6, padding: "10px 14px",
-                border: `1px solid ${p.status === "OPEN" ? C.dtBorder : "#DFE5F1"}`,
+                border: `1px solid ${p.status === "OPEN" ? C.dtBorder : "#E2E8F0"}`,
               }}>
-                <span style={{ fontSize: 11, color: "#4A587E", fontFamily: "monospace", minWidth: 60 }}>{p.id}</span>
+                <span style={{ fontSize: 11, color: "#475569", fontFamily: "monospace", minWidth: 60 }}>{p.id}</span>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 13, color: p.status === "OPEN" ? "#0F1F47" : "#4A587E" }}>{p.title}</div>
-                  <div style={{ fontSize: 11, color: "#4A587E", marginTop: 2 }}>{p.age} ago · {p.status}</div>
+                  <div style={{ fontSize: 13, color: p.status === "OPEN" ? "#101C35" : "#475569" }}>{p.title}</div>
+                  <div style={{ fontSize: 11, color: "#475569", marginTop: 2 }}>{p.age} ago · {p.status}</div>
                 </div>
                 <SevBadge level={p.impact} />
               </div>
@@ -348,9 +348,9 @@ function DynatraceDashboard() {
           <Panel title="Response time (ms)" bg={C.dtPanel} border={C.dtBorder}>
             <ResponsiveContainer width="100%" height={140}>
               <LineChart data={rtData} margin={{ top: 4, right: 4, bottom: 0, left: -10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#DFE5F1" />
-                <XAxis dataKey="t" tick={{ fill: "#4A587E", fontSize: 10 }} tickLine={false} interval={4} />
-                <YAxis tick={{ fill: "#4A587E", fontSize: 10 }} tickLine={false} axisLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="t" tick={{ fill: "#475569", fontSize: 10 }} tickLine={false} interval={4} />
+                <YAxis tick={{ fill: "#475569", fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip contentStyle={{ background: C.dtPanel, border: `1px solid ${C.dtBorder}`, fontSize: 12 }} />
                 <Line type="monotone" dataKey="v" stroke={C.dtPurple} strokeWidth={2} dot={false} isAnimationActive={false} />
               </LineChart>
@@ -360,9 +360,9 @@ function DynatraceDashboard() {
           <Panel title="Throughput (calls/min)" bg={C.dtPanel} border={C.dtBorder}>
             <ResponsiveContainer width="100%" height={140}>
               <AreaChart data={throughput} margin={{ top: 4, right: 4, bottom: 0, left: -10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#DFE5F1" />
-                <XAxis dataKey="t" tick={{ fill: "#4A587E", fontSize: 10 }} tickLine={false} interval={4} />
-                <YAxis tick={{ fill: "#4A587E", fontSize: 10 }} tickLine={false} axisLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="t" tick={{ fill: "#475569", fontSize: 10 }} tickLine={false} interval={4} />
+                <YAxis tick={{ fill: "#475569", fontSize: 10 }} tickLine={false} axisLine={false} />
                 <Tooltip contentStyle={{ background: C.dtPanel, border: `1px solid ${C.dtBorder}`, fontSize: 12 }} />
                 <Area type="monotone" dataKey="v" stroke={C.dtGreen} fill={`${C.dtGreen}22`} strokeWidth={2} dot={false} isAnimationActive={false} />
               </AreaChart>
@@ -376,19 +376,19 @@ function DynatraceDashboard() {
             <thead>
               <tr style={{ borderBottom: `1px solid ${C.dtBorder}` }}>
                 {["Service", "Health", "Avg RT", "Throughput", "Error rate"].map(h => (
-                  <th key={h} style={{ textAlign: "left", padding: "6px 10px", color: "#4A587E", fontWeight: 500 }}>{h}</th>
+                  <th key={h} style={{ textAlign: "left", padding: "6px 10px", color: "#475569", fontWeight: 500 }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {dtServices.map((s, i) => (
                 <tr key={i} style={{ borderBottom: `1px solid ${C.dtBorder}33` }}
-                  onMouseEnter={e => e.currentTarget.style.background = "#F4F6FB"}
+                  onMouseEnter={e => e.currentTarget.style.background = "#F8FAFC"}
                   onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                   <td style={{ padding: "10px 10px", color: C.dtText, fontWeight: 500 }}>{s.name}</td>
                   <td style={{ padding: "10px 10px", minWidth: 120 }}><HealthBar pct={s.health} /></td>
                   <td style={{ padding: "10px 10px", color: s.rt > 500 ? C.dtRed : s.rt > 200 ? C.dtAmber : C.dtGreen }}>{s.rt} ms</td>
-                  <td style={{ padding: "10px 10px", color: "#4A587E" }}>{s.calls.toLocaleString()}/min</td>
+                  <td style={{ padding: "10px 10px", color: "#475569" }}>{s.calls.toLocaleString()}/min</td>
                   <td style={{ padding: "10px 10px", color: parseFloat(s.errors) > 5 ? C.dtRed : parseFloat(s.errors) > 1 ? C.dtAmber : C.dtGreen }}>{s.errors}</td>
                 </tr>
               ))}
@@ -409,7 +409,7 @@ function DtNav() {
         <button key={t} onClick={() => setActive(t)} style={{
           background: "transparent",
           border: "none", borderBottom: active === t ? `2px solid ${C.dtPurple}` : "2px solid transparent",
-          color: active === t ? "#0F1F47" : "#4A587E",
+          color: active === t ? "#101C35" : "#475569",
           padding: "8px 14px", fontSize: 12, cursor: "pointer", fontWeight: active === t ? 600 : 400,
         }}>{t}</button>
       ))}
@@ -431,7 +431,7 @@ function DynatraceLogo() {
 function Panel({ title, children, bg, border }) {
   return (
     <div style={{ background: bg, border: `1px solid ${border}`, borderRadius: 8, padding: "14px 16px" }}>
-      <div style={{ fontSize: 12, color: "#4A587E", fontWeight: 600, letterSpacing: 0, marginBottom: 12 }}>
+      <div style={{ fontSize: 12, color: "#475569", fontWeight: 600, letterSpacing: 0, marginBottom: 12 }}>
         {title}
       </div>
       {children}
@@ -459,15 +459,15 @@ export default function MonitoringDashboard() {
       {/* Tab switcher */}
       <div style={{
         display: "flex", gap: 4, marginBottom: 16,
-        background: "#F4F6FB", borderRadius: 8, padding: 4, width: "fit-content",
-        border: "1px solid #DFE5F1",
+        background: "#F8FAFC", borderRadius: 8, padding: 4, width: "fit-content",
+        border: "1px solid #E2E8F0",
       }}>
         {tabs.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} style={{
             display: "flex", alignItems: "center", gap: 7,
             padding: "7px 18px", borderRadius: 6, border: "none", cursor: "pointer",
             background: tab === t.id ? "#FFFFFF" : "transparent",
-            color: tab === t.id ? "#0F1F47" : "#4A587E",
+            color: tab === t.id ? "#101C35" : "#475569",
             fontWeight: tab === t.id ? 600 : 400, fontSize: 13,
             transition: "all 0.15s",
           }}>

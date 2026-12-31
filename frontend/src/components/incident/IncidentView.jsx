@@ -53,7 +53,7 @@ export default function IncidentView({ incident, url, exportTestId, onChange, on
     <article className="incident">
       <div className="incident-head px-4 py-3 space-y-2 text-white">
         <div className="flex flex-wrap gap-x-4 gap-y-2 items-center justify-between">
-          <div className="flex flex-wrap gap-2 items-center text-xs text-[#C9D7F8]">
+          <div className="flex flex-wrap gap-2 items-center text-xs text-[#BFDBFE]">
             <PriorityBadge priority={incident.priority} solid />
             <StatusBadge status={incident.status} />
             {incident.needs_human_review && <span className="chip bg-amber-100 text-amber-900"><UserCheck size={13} weight="bold" /> Needs human review</span>}
@@ -67,7 +67,7 @@ export default function IncidentView({ incident, url, exportTestId, onChange, on
         </div>
         <p className="text-[17px] font-semibold leading-snug">{incident.summary}</p>
         {incident.evidence_level && (
-          <p className="flex flex-wrap items-center gap-2 text-xs text-[#C9D7F8]">Evidence for the likeliest cause: <EvidenceLevel level={incident.evidence_level} /> {levelNote(incident.evidence_level)}</p>
+          <p className="flex flex-wrap items-center gap-2 text-xs text-[#BFDBFE]">Evidence for the likeliest cause: <EvidenceLevel level={incident.evidence_level} /> {levelNote(incident.evidence_level)}</p>
         )}
         <SampleNote incident={incident} />
       </div>
